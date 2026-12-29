@@ -8,8 +8,10 @@
     python k1.py train my_dance [--minutes 45]      train, evaluate and record a video ("dance": the two dances of ROBOTIS)
     python k1.py play my_dance                      record the newest policy of a motion again
     python k1.py odometer my_dance                  estimate the position from the robot's own sensors, and measure the drift
+    python k1.py train my_dance --robot             train a policy that the real robot's software can run
+    python k1.py export my_dance                    write the files for the robot and test them in MuJoCo with delays, noise and pushes
 
-Every command prints the scripts it runs; they have more options. Guides: README.md, docs/GUIDE_ko.md (Korean). Simulation only.
+Every command prints the scripts it runs; they have more options. Guides: README.md, docs/GUIDE_ko.md and docs/ROBOT_ko.md (Korean).
 """
 
 import argparse
@@ -71,11 +73,21 @@ class Motion:
         ]
         return sorted(found, key=lambda p: (p / "final.pt").stat().st_mtime)
 
-    def newest(self):
-        found = self.runs()
+    def newest(self, robot=False):
+        found = [r for r in self.runs() if not (robot and json.loads((r / "args.json").read_text()).get("root_feedback"))]
+        if not found and robot:
+            sys.exit(f"No policy of {self.name!r} runs on the robot (they need to know their position). Train one: python k1.py train {self.name} --robot")
         if not found:
             sys.exit(f"{self.name!r} is not trained yet: python k1.py train {self.name}")
         return found[-1]
+
+    def robot_config(self, run_dir):
+        """The config without the inputs that a real robot does not have."""
+        text = re.sub(r"(?m)^(root_feedback|reward_root_pos_std):.*\n", "", self.config.read_text())
+        path = run_dir.with_name(run_dir.name + ".yaml")
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+        return path
 
     def new_run(self):
         """runs/k1_<name>, or the next free runs/k1_<name>-2, -3, ..."""
@@ -192,11 +204,12 @@ def train(args):
     motion.prepare()
     minutes = args.minutes or (30 if motion.dance else 45)
     out = motion.new_run()
+    config = motion.robot_config(out) if args.robot else motion.config
     run(
         PYTHON,
         "scripts/train.py",
         "--config",
-        motion.config,
+        config,
         "--run-dir",
         out,
         "--cache-dir",
@@ -224,6 +237,20 @@ def train(args):
         print(
             f"  {name}: {end}, score {r['norm_return']:.3f}, body position error {100 * r['body_position_rmse_m']:.1f} cm"
         )
+
+
+def export(args):
+    motion = Motion(args.name)
+    motion.prepare()
+    checkpoint = motion.newest(robot=True) / "final.pt" if motion.runs() or not motion.dance else ROOT / "checkpoints/k1_dance.pt"
+    out = checkpoint.parent / "robot" if checkpoint.parent.name.startswith("k1_") else ROOT / "runs/k1_demo/robot"
+    run(PYTHON, "scripts/export_robot_policy.py", "--checkpoint", checkpoint, "--motion-dir", motion.store, "--name", motion.name, "--out-dir", out)
+    folder = out / f"mimic/rllab_{motion.name}"
+    seconds = max(sum(1 for _ in open(f)) for f in (folder / "params").glob("*.csv")) / 50
+    robots = min(1.0, max(30 / seconds, 0.12))  # motions of minutes: fewer robots per case
+    print("\nTesting the exported files in MuJoCo" + (" (some minutes)" if seconds > 30 else ""))
+    run(PYTHON, "scripts/test_robot_policy.py", folder, "--robots", round(robots, 2), "--video")
+    print(f"\nFiles for the robot: {out.relative_to(ROOT)}\nHow to install them on the K1: docs/ROBOT_ko.md. Start on the gantry.")
 
 
 def play(args):
@@ -291,6 +318,10 @@ def main():
     c.add_argument("--minutes", type=float, help="Training time (default: 45; dance: 30)")
     c.add_argument("--seed", type=int, default=0)
     c.set_defaults(go=train)
+    c.add_argument("--robot", action="store_true", help="For the real robot: without the inputs it does not have")
+    c = sub.add_parser("export", help="files for the real robot, tested in MuJoCo")
+    c.add_argument("name")
+    c.set_defaults(go=export)
     c = sub.add_parser("play", help="record the newest policy of a motion")
     c.add_argument("name")
     c.add_argument("--odometer", action="store_true", help="With the position from the odometer")

@@ -4,7 +4,7 @@ Whole-body motion tracking for the **ROBOTIS AI Sapiens K1** humanoid, by [RLLAB
 POSTECH). Give it a video of a person: it extracts the motion, fits it to the K1, trains a policy and shows the result in a
 physics simulation.
 
-[한국어 사용법](docs/GUIDE_ko.md) · [Results](#results) · [Credits](#credits)
+[한국어 사용법](docs/GUIDE_ko.md) · [실제 로봇에 올리기](docs/ROBOT_ko.md) · [Results](#results) · [Credits](#credits)
 
 ![The K1 dancing Dance1 and Dance2 in simulation](docs/k1_dance.gif)
 
@@ -16,10 +16,12 @@ What this project adds on top of [MimicNow](https://github.com/wangyenjen/MimicN
 - **Motions from ordinary videos**, without a mocap suit or an account: extraction, retargeting, arms and hops corrected for the K1.
 - **Long motions that stay in place**: 3 cm from the start after 4 min 41 s in simulation, instead of 73 cm.
 - **A learned odometer**, so that the policy does not depend on motion capture.
+- **Files for the real robot**: policies export to the format of ROBOTIS's `ai_sapiens_sim2real` and are tested in MuJoCo with late commands,
+  sensor noise, pushes and differing robots.
 - **One command per step**, and a trained example.
 
-> **Simulation only.** Nothing here has run on a real K1. Do not put a policy on the robot without your own safety checks, a gantry and
-> an emergency stop.
+> **Tested in simulation only.** Nothing here has run on a real K1 yet. Do not put a policy on the robot without your own safety checks, a
+> gantry and an emergency stop.
 
 ## Quick start
 
@@ -56,7 +58,20 @@ a fixed camera, one person, the whole body always in view, a flat floor. Black b
 | `video CLIP --name NAME` | person video to K1 motion | `data/k1_motions/NAME/`, `configs/k1_NAME.yaml` |
 | `train NAME [--minutes M]` | trains, evaluates, records | `runs/k1_NAME/` |
 | `play NAME [--odometer]` | records the newest policy | `runs/k1_NAME/videos*/` |
+| `export NAME [--config FILE]` | files for the robot, MuJoCo test | `runs/k1_NAME/robot/` |
 | `odometer NAME` | trains the odometer, measures the drift | `runs/k1_NAME/odometer/` |
+
+## The real robot
+
+```bash
+python3 k1.py train my_dance --robot    # only inputs that the robot has (the two dances need no extra training)
+python3 k1.py export my_dance           # policy.onnx, sim2real.yaml, motion .csv, config entries; then the MuJoCo test
+```
+
+ROBOTIS's robot software already reads BlinkMimic policies, and MimicNow's inputs have the same content, so the software needs no change. The
+export is checked against the original policy and against ROBOTIS's own test vectors; its ROS 2 program itself was not run. A policy with `root_feedback`
+or the odometer cannot be exported: the robot software has no place for a position. Installation, checks and the order of tests on the gantry:
+[docs/ROBOT_ko.md](docs/ROBOT_ko.md) (Korean).
 
 ## Results
 

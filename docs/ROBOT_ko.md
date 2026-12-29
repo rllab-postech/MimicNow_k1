@@ -1,0 +1,98 @@
+# 실제 K1에 올리기
+
+학습한 정책을 ROBOTIS의 로봇 소프트웨어 [`ai_sapiens_sim2real`](https://github.com/ROBOTIS-GIT/ai_sapiens)이 읽는 파일로 내보내고, 갠트리에서 시험하기까지의 순서입니다.
+
+> **주의.** 이 저장소의 정책은 **실제 K1에서 아직 시험하지 않았습니다.** MuJoCo 시험을 통과해도 실제 로봇에서 안전하다는 뜻은 아닙니다. 처음에는 반드시 갠트리에 매달고,
+> 비상정지를 맡은 사람을 따로 두세요. ROBOTIS의 [Sim2Real 문서](https://docs.robotis.com/docs/systems/aisapiens/development_guide/sim2real/)와
+> [조작 가이드](https://docs.robotis.com/docs/systems/aisapiens/quick_start_guide/operation_guide/)를 먼저 읽으세요. 두 문서가 이 글보다 우선합니다.
+
+## 1. 로봇용으로 학습하기
+
+기본 정책은 자기 위치를 입력으로 받는데, 로봇에는 그 값이 없습니다. `--robot`은 로봇에 있는 센서(관절, IMU)만 쓰는 정책을 학습합니다.
+
+```bash
+python3 k1.py train my_dance --robot
+```
+
+대신 긴 동작에서는 조금씩 제자리를 벗어납니다. 주변 공간을 넉넉히 두세요. `dance`의 두 춤은 처음부터 로봇용이라 바로 다음 단계로 가면 됩니다.
+
+## 2. 내보내고 MuJoCo에서 시험하기
+
+```bash
+python3 k1.py export my_dance
+```
+
+내보낸 파일만으로, 학습 때와 다른 시뮬레이터에서 다음을 시험합니다.
+
+| 시험 | 내용 |
+|---|---|
+| 기본 자세에서 시작 | 동작의 첫 자세가 아니라 서 있는 자세에서 시작 |
+| 명령 지연 | 10, 20, 30 ms |
+| 센서 잡음, 모터 세기, 무게, 미끄러운 바닥 | 로봇마다 다르게 |
+| 밀기 | 3초마다 초속 0.5 m |
+| 전부 한꺼번에 | 48대 |
+| 로봇의 한계 | 모터의 토크와 속도 한계, 소프트웨어가 멈추는 조건 |
+
+**`All robots finished.`가 나오지 않으면 로봇에 올리지 마세요.** 결과는 내보낸 폴더의 `test_*.json`과 `test_*.mp4`에 남습니다. 화면에 나오는 다음 값도 확인하세요.
+
+- `torque up to`, `speed up to`: 90%를 넘으면 `CAUTION`이 나옵니다. 점프나 빠른 스텝은 실제 로봇에서 실패할 수 있습니다.
+- `starts with ... deg away from the robot's ready pose`: 크면 시작할 때 갑자기 움직입니다. 똑바로 선 자세로 시작하고 끝나는 구간을 쓰는 것이 안전합니다.
+
+## 3. 로봇 프로그램에 설치하기
+
+`ai_sapiens` 0.5.0 이상이 필요합니다(BlinkMimic 정책 지원). 이 문서는 0.8.1을 기준으로 확인했습니다. 내보낸 폴더는 이렇게 생겼습니다.
+
+```text
+runs/k1_my_dance/robot/
+  install.py
+  rllab_my_dance_config.yaml                      k1_config.yaml에 추가할 내용
+  mimic/rllab_my_dance/exported/policy.onnx
+  mimic/rllab_my_dance/params/sim2real.yaml
+  mimic/rllab_my_dance/params/my_dance.csv        세 파일은 한 벌입니다. 다른 학습의 파일과 섞지 마세요
+```
+
+폴더를 로봇 프로그램의 소스가 있는 컴퓨터로 복사한 뒤 실행합니다. `/data/ai_sapiens`는 ROBOTIS 문서에 나온 K1 안의 경로입니다. 먼저 시뮬레이션 PC에서 해보려면 내려받은 `ai_sapiens` 폴더를 쓰세요.
+
+```bash
+python3 install.py /data/ai_sapiens
+```
+
+설정 파일은 백업됩니다. 리모컨 번호(206부터)가 이미 쓰이고 있으면 다음 빈 번호를 쓰고, 마지막에 번호 목록을 보여줍니다. ROBOTIS의 `dance1`, `dance2`는 건드리지 않습니다.
+되돌리려면 끝에 `--remove`를 붙입니다. 그다음 **컨테이너 안에서** 다시 빌드해야 반영됩니다.
+
+```bash
+cd ~/ros2_ws && colcon build --symlink-install --packages-select ai_sapiens_sim2real --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+```
+
+## 4. 움직이지 않고 확인하기
+
+먼저 ROBOTIS의 MuJoCo 환경에서 조종기까지 포함해 연습하세요 (`./run_k1_tmux.sh --sim --keyboard`). 로봇에서는 명령을 내보내지 않는 상태로 켜 봅니다.
+
+```bash
+ros2 launch ai_sapiens_sim2real ai_sapiens_sim2real.launch.py robot:=k1 command_publisher_enabled:=false
+```
+
+오류 없이 `Damping` 상태로 시작하고, 조종기로 고른 동작 이름이 로그에 나오는지 확인합니다. 파일이 빠졌거나 크기가 맞지 않으면 여기서 멈춥니다.
+
+## 5. 갠트리에서 시험하기
+
+1. 갠트리에 매단 채 시작하고, 비상정지가 되는지 먼저 확인합니다.
+2. `Damping` → `ReadyPose` → 두 발을 바닥에 → `Velocity` 순서로 K1이 혼자 서게 합니다. `ReadyPose`는 자세만 잡을 뿐 균형을 잡지 않습니다.
+3. 짧고 느린 동작부터, 갠트리를 연결한 채 끝까지 실행합니다.
+4. 소리, 떨림, 모터 온도를 봅니다. 멈추려면 `Velocity`로 돌리고, 위험하면 비상정지를 쓰세요. `Damping`은 힘이 빠져 주저앉을 수 있습니다.
+5. 여러 번 안정적으로 끝난 뒤에만 갠트리를 풉니다.
+
+동작이 끝나면 로봇은 걷기 정책(`Velocity`)으로 넘어갑니다. 마지막 자세가 서 있는 자세와 많이 다르면 이때 흔들릴 수 있습니다.
+
+바로 쓸 수 있게 묶은 dance1·dance2 파일은 [Releases](https://github.com/rllab-postech/MimicNow_k1/releases)에 있습니다.
+
+## 확인한 것과 확인하지 못한 것
+
+| | |
+|---|---|
+| 입력을 만드는 방식이 ROBOTIS의 공식 시험 데이터와 같음 | 확인 (차이 백만분의 1 수준) |
+| ROBOTIS의 C++ 코드가 파일을 읽고 같은 입력을 만듦 | dance1·dance2로 확인 |
+| 내보낸 ONNX가 원래 정책과 같은 출력을 냄 | 확인 |
+| MuJoCo에서 지연, 잡음, 밀기, 로봇 편차를 견딤 | 동작마다 시험 |
+| ROBOTIS의 ROS 2 프로그램에서 실행 | 하지 않음 |
+| 실제 K1에서 실행 | 하지 않음 |
