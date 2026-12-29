@@ -9,6 +9,7 @@
 | motion of the K1 | `retarget_k1.py` (soma-retargeter) | soma-retargeter |
 | arms corrected | `fit_arms.py` | `.venv` |
 | height of hops | `measure_jumps.py` | `.venv` |
+| hands and forearms at least 2.5 cm from the trunk and the legs | `../clear_arms.py` (called by `prepare_k1.py`) | `.venv` |
 | training data | `../prepare_k1.py` | `.venv` |
 | the same motion as .npz and .csv of ROBOTIS's cyclo_lab (folder `robotis/`), for training with its own methods | `../motion_to_npz.py` | `.venv` |
 

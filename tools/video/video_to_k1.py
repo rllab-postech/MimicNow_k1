@@ -249,6 +249,9 @@ def main():
     text = re.sub(r"(?m)^motion_dir: .*", f"motion_dir: {train.relative_to(ROOT)}", text)
     text = re.sub(r"(?m)^adaptive_actor_taxonomy: .*", f"adaptive_actor_taxonomy: {taxonomy}", text)
     body = text[text.index("robot: k1") :]
+    # Hands on hips and swinging arms: a larger distance between the bodies than the two dances need, at a higher cost.
+    for key, value in (("admissible_cost", 0.3), ("admissible_margin", 0.02), ("admissible_floor", 0.02)):
+        body = re.sub(rf"(?m)^{key}: .*", f"{key}: {value}", body)
     body = body.rstrip() + EXTRA
     config = ROOT / f"configs/k1_{args.name}.yaml"
     config.write_text(

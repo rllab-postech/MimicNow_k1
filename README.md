@@ -16,8 +16,8 @@ What this project adds on top of [MimicNow](https://github.com/wangyenjen/MimicN
 - **Motions from ordinary videos**, without a mocap suit or an account: extraction, retargeting, arms and hops corrected for the K1.
 - **Files for the real robot**: policies use only inputs that the K1 has, export to the format of ROBOTIS's `ai_sapiens_sim2real` and are tested in MuJoCo with late commands,
   sensor noise, pushes and differing robots.
-- **Motions within the motors' speed**: moments that are too fast for the K1 are slowed down to 80% of what its motors can do; calmer moments catch up, so that the motion
-  stays with its music.
+- **Motions within the robot's limits**: moments that are too fast for the K1 are slowed down to 80% of what its motors can do; calmer moments catch up, so that the motion
+  stays with its music. Hands that a person puts on the hips stop short of the body.
 - **Long motions that stay in place** (simulation only, `--know-position`): 3 cm from the start after 4 min 41 s, instead of 73 cm; with a **learned
   odometer** instead of motion capture.
 - **One command per step**, and a trained example.
@@ -96,9 +96,9 @@ One training run each on an RTX A6000, evaluated in simulation over the whole mo
 | Gymnastics from a video (4 min 41 s) | 45 min | 0.961 | 3.3 cm |
 | Group dance from a video (3 min 2 s) | 45 min | 0.950 | 3.8 cm |
 
-The two motions from videos were trained with `--know-position`. Without it and with the speed limit, as for the real robot, they score 0.929 (gymnastics) and 0.888 (group
-dance): they complete the motion too, but drift away from their place, by up to about 1 m. Neither is ready for the robot: arms touch the body in both, and the group
-dance falls in some of the MuJoCo tests. The two short dances pass everything and their arms never touch the body.
+The two motions from videos were trained with `--know-position`. As for the real robot (without it, with the
+speed limit and the arm clearance), the gymnastics score 0.913: no fall in the MuJoCo test, arms never touch the body, 32 of 32 hops, but up to about 1 m of drift. The
+group dance scores 0.888 with the speed limit and is not ready for the robot: it falls in some of the MuJoCo tests, and its arms touch the body.
 
 **Compared with BlinkMimic**, one of the methods that ROBOTIS ships for the K1 in [cyclo_lab](https://github.com/ROBOTIS-GIT/cyclo_lab) (commit fa320af), after the same 30 minutes on the
 same GPU and scored by one script:

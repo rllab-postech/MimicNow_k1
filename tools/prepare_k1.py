@@ -421,6 +421,11 @@ def main():
     p.add_argument("--ai-sapiens", help="Checkout of ROBOTIS-GIT/ai_sapiens (omit to keep the prepared assets)")
     p.add_argument("--motions", nargs="+", required=True, help=".npz or .csv motions, or the folder of an existing store")
     p.add_argument(
+        "--arm-gap",
+        type=float,
+        help="Keep hands and forearms this far from the trunk and the legs [m]; default 0.025 for motions from videos (.csv), 0 (off) for .npz",
+    )
+    p.add_argument(
         "--speed-limit",
         type=float,
         default=0.8,
@@ -502,6 +507,20 @@ def main():
         clip = {"name": name, "source": source, "source_sha256": digest, "source_frames": source_frames}
         clip |= {"first_row_before": sum(map(len, before)), "frames_before": len(states)}
         before.append(states)
+        gap = args.arm_gap if args.arm_gap is not None else 0.025 if source.endswith(".csv") else 0.0
+        clip["arm_gap"] = gap
+        if gap:
+            from clear_arms import clear_arms
+            from mimicnow.kinematics import RobotKinematics
+            from scipy.spatial.transform import Rotation
+
+            kin, J = RobotKinematics("cpu"), len(speed)
+            limits = kin.q_lo.double().numpy(), kin.q_hi.double().numpy()
+            x = states.astype(np.float64)
+            quat = Rotation.from_matrix(x[:, 3:12].reshape(-1, 3, 3)).as_quat()[:, [3, 0, 1, 2]]
+            q, line = clear_arms(x[:, :3], quat, x[:, 18 : 18 + J], JOINT_NAMES, MJCF_PATH, gap, limits)
+            states = np.concatenate((x[:, :18], q, np.gradient(q, 1 / FPS, axis=0)), 1).astype(np.float32)
+            print(f"{name}: {line}")
         if args.speed_limit:
             peak = np.abs(np.diff(states[:, 18 : 18 + len(speed)], axis=0) * FPS / speed)
             states, delay = limit_speed(states, speed, args.speed_limit)
@@ -545,6 +564,7 @@ def main():
         "robot": "k1",
         "num_frames": row,
         "speed_limit": args.speed_limit,
+        "arm_gap": clips[0]["arm_gap"],
         "states_sha256": hashlib.sha256((store / "states.npy").read_bytes()).hexdigest(),
         "motions": clips,
     }
