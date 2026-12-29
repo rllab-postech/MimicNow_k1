@@ -56,6 +56,8 @@ def main():
     p.add_argument(
         "--camera-mode", default="static", choices=("static", "background"), help="background: slowly moving camera"
     )
+    p.add_argument("--lowest", type=float, help="Keep the pelvis above this height [m]; 0.6 turns kneeling into a lunge on both feet")
+    p.add_argument("--bridge", nargs="+", metavar="START:END", help="Replace these passages [s] by smooth transitions")
     p.add_argument("--no-hops", action="store_true", help="The motion has no jumps (steps of a dance can look like hops)")
     p.add_argument(
         "--home", default=str(Path.home() / "k1-motion"), help="Directory of GEM-X-nvlabs and GEM-X (retargeter)"
@@ -224,6 +226,10 @@ def main():
         "6",
     ]
     jobs = [["--store", out, "--taxonomy", ROOT / taxonomy]]
+    if args.lowest:
+        prepare += ["--lowest", args.lowest]
+    if args.bridge:
+        prepare += ["--bridge", *args.bridge]
     if args.no_hops:  # both feet are never off the floor for long: a longer gap is an error of the extraction
         prepare += ["--flight", "0.3"]
     elif args.camera_mode == "static":  # with a fixed camera the height of hops can be read off the picture
@@ -243,7 +249,7 @@ def main():
     if train != out:
         jobs.append(["--store", train, "--taxonomy", ROOT / taxonomy, "--split", "12"])
     for job in jobs:
-        if subprocess.run([*prepare, *job], cwd=ROOT, env={**os.environ, "MIMICNOW_ROBOT": "k1"}).returncode:
+        if subprocess.run([str(c) for c in (*prepare, *job)], cwd=ROOT, env={**os.environ, "MIMICNOW_ROBOT": "k1"}).returncode:
             sys.exit("preparing the store failed")
     text = (ROOT / "configs/mimicnow_k1.yaml").read_text()
     text = re.sub(r"(?m)^motion_dir: .*", f"motion_dir: {train.relative_to(ROOT)}", text)

@@ -22,6 +22,12 @@ the ground is flat and the store contains the body only.
 from the picture of a fixed camera, which the motion extraction flattens. `fit_arms.py` re-solves the arms after the retargeter, whose K1 profile keeps straight arms bent by 40-50 degrees; `--person X` picks the
 person to follow, by default the tallest one.
 
+Kneeling and squatting on the heels do not work on the K1: its knees would hit the floor. The tool prints a CAUTION when the pelvis gets that low; `--lowest 0.6` turns
+such passages into a lunge on both feet. `--bridge 135.4:136.2` replaces a passage [s] that the extraction got wrong (somebody stands in front, a sudden spin) by a smooth
+transition. Both options also work on a motion that exists: `MIMICNOW_ROBOT=k1 .venv/bin/python tools/prepare_k1.py --motions data/k1_motions/NAME --store data/k1_motions/NAME
+--taxonomy data/k1_motions/NAME/taxonomy.json --lowest 0.6`; a motion longer than 20 s needs the same once more with `--store data/k1_motions/NAME/train --taxonomy
+configs/curricula/k1_NAME.json --split 12`.
+
 For a dance without jumps use `--no-hops`: steps towards the camera can look like hops.
 
 In a crowd, make a track first: `track_person.py` (GEM-X environment) follows one person by clothing colour through crossings; pass its

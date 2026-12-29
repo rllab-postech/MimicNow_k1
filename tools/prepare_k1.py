@@ -420,6 +420,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ai-sapiens", help="Checkout of ROBOTIS-GIT/ai_sapiens (omit to keep the prepared assets)")
     p.add_argument("--motions", nargs="+", required=True, help=".npz or .csv motions, or the folder of an existing store")
+    p.add_argument("--bridge", nargs="+", metavar="START:END", help="Replace these passages [s] by smooth transitions: moments the extraction got wrong")
+    p.add_argument("--lowest", type=float, help="Keep the pelvis above this height [m], both feet on the floor; 0.6 turns kneeling into a lunge")
     p.add_argument(
         "--arm-gap",
         type=float,
@@ -467,6 +469,7 @@ def main():
     for path in map(Path, args.motions):
         if path.is_dir():  # motions of a store, before any speed limit
             old = json.loads((path / "library.json").read_text())
+            args.bridge, args.lowest = args.bridge or old.get("bridge"), args.lowest or old.get("lowest")  # repairs made earlier
             kept = path / "states_before_speed_limit.npy"
             x = np.load(kept if old.get("speed_limit") and kept.exists() else path / "states.npy")
             for c in old["motions"]:
@@ -507,6 +510,23 @@ def main():
         clip = {"name": name, "source": source, "source_sha256": digest, "source_frames": source_frames}
         clip |= {"first_row_before": sum(map(len, before)), "frames_before": len(states)}
         before.append(states)
+        if args.bridge or args.lowest:
+            from repair_motion import bridge, limit_crouch
+            from scipy.spatial.transform import Rotation
+
+            x, J = states.astype(np.float64), len(speed)
+            p_, R, q = x[:, :3], x[:, 3:12].reshape(-1, 3, 3), x[:, 18 : 18 + J]
+            for passage in args.bridge or []:
+                p_, R, q = bridge(p_, R, q, *map(float, passage.split(":")))
+                print(f"{name}: {passage} s replaced by a transition")
+            if args.lowest:
+                p_, R, q, lines = limit_crouch(p_, R, q, JOINT_NAMES, MJCF_PATH, args.lowest)
+                print("".join(f"{name}: {line}\n" for line in lines), end="")
+            quat = Rotation.from_matrix(R).as_quat()[:, [3, 0, 1, 2]]
+            v, w, qd = np.gradient(p_, 1 / FPS, axis=0), angular_velocity(quat), np.gradient(q, 1 / FPS, axis=0)
+            states = np.concatenate((p_, R.reshape(-1, 9), v, w, q, qd), 1).astype(np.float32)
+        if states[:, 2].min() < 0.5:
+            print(f"{name}: CAUTION, the pelvis goes down to {states[:, 2].min():.2f} m at {states[:, 2].argmin() / FPS:.1f} s: kneeling is hard on the robot, try --lowest 0.6")
         gap = args.arm_gap if args.arm_gap is not None else 0.025 if source.endswith(".csv") else 0.0
         clip["arm_gap"] = gap
         if gap:
@@ -565,6 +585,8 @@ def main():
         "num_frames": row,
         "speed_limit": args.speed_limit,
         "arm_gap": clips[0]["arm_gap"],
+        "bridge": args.bridge,
+        "lowest": args.lowest,
         "states_sha256": hashlib.sha256((store / "states.npy").read_bytes()).hexdigest(),
         "motions": clips,
     }

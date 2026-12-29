@@ -46,6 +46,8 @@ python3 k1.py video clip.mp4 --name my_dance --start 5 --duration 30
 | 위아래나 양옆에 검은 띠가 있음 | `--crop 폭:높이:x:y` (띠를 잘라낸 화면) |
 | 여러 명 중 한 사람을 고름 | `--person 640` (시작할 때 그 사람의 가로 위치, 픽셀) |
 | 카메라가 천천히 움직임 | `--camera-mode background` |
+| 무릎을 꿇거나 쪼그려 앉음 | `--lowest 0.6` (두 발로 버티는 런지로 바꿈. K1은 무릎을 바닥에 찧음) |
+| 잠깐 가려져서 목표가 이상하게 움직임 | `--bridge 135.4:136.2` (그 구간(초)을 부드럽게 이음) |
 | 점프가 없는 춤 | `--no-hops` (스텝을 점프로 착각하지 않게 함) |
 | 사람이 많고 서로 지나감 | `tools/video/track_person.py`로 먼저 한 사람을 추적 ([설명](../tools/video/README.md)) |
 

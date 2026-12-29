@@ -9,6 +9,7 @@
 | `setup_env.sh` | installs the Python environment |
 | `prepare_k1.py` | K1 motions (`.npz`, `.csv`) to the training store, clip taxonomy and K1 assets |
 | `clear_arms.py` | keeps the hands of a motion out of the body |
+| `repair_motion.py` | `prepare_k1.py --lowest`: kneeling becomes a lunge; `--bridge`: replaces a passage that the extraction got wrong |
 | `video/` | video of a person to K1 motion: [video/README.md](video/README.md) |
 | `install_robot_policy.py` | copied into every robot export as `install.py`: [docs/ROBOT_ko.md](../docs/ROBOT_ko.md) |
 | `deploy_robot_policy.py` | copied into every robot export as `deploy.py`: puts it on the robot (`k1.py deploy`) |

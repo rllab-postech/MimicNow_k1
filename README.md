@@ -97,7 +97,7 @@ One training run each on an RTX A6000, evaluated in simulation over the whole mo
 | Group dance from a video (3 min 2 s) | 45 min | 0.950 | 3.8 cm |
 
 The two motions from videos were trained with `--know-position`. As for the real robot (without it, with the
-speed limit and the arm clearance), the gymnastics score 0.913: no fall in the MuJoCo test, arms never touch the body, 32 of 32 hops, but up to about 1 m of drift. The
+speed limit and the arm clearance), the gymnastics score 0.913: no fall in the MuJoCo test, arms never touch the body, 32 of 32 hops, 6 of 6 runs finished in ROBOTIS's complete robot stack in simulation, but 0.4 to 1.3 m of drift. The
 group dance scores 0.888 with the speed limit and is not ready for the robot: it falls in some of the MuJoCo tests, and its arms touch the body.
 
 **Compared with BlinkMimic**, one of the methods that ROBOTIS ships for the K1 in [cyclo_lab](https://github.com/ROBOTIS-GIT/cyclo_lab) (commit fa320af), after the same 30 minutes on the
