@@ -18,13 +18,8 @@ import subprocess
 import sys
 import time
 
-# Added to the config: without these lines the K1 drifts away over a long motion.
-POSITION = """
-
-# Stay in place: the policy observes its horizontal offset to the reference (up to 0.3 m). A real robot needs a position
-# estimate for it (motion capture, or `python k1.py odometer`). Remove these two lines to do without.
-root_feedback: 0.3
-reward_root_pos_std: 0.15
+# Added to the config. root_feedback stays off: the real robot's software has no position to feed it (k1.py train --know-position).
+EXTRA = """
 
 # Livelier hops: tighter velocity tolerance, half the penalty on action changes
 reward_linvel_std: 0.5
@@ -257,7 +252,7 @@ def main():
     # Long motions were tested with the original's larger world model and without the foot contact reward.
     body = re.sub(r"(?m)^wm_hidden: .*", "wm_hidden: [2048, 2048, 2048]", body)
     body = re.sub(r"\n# Feet: down when .*\nreward_foot_contact: .*\n", "", body)
-    body = body.rstrip() + POSITION
+    body = body.rstrip() + EXTRA
     config = ROOT / f"configs/k1_{args.name}.yaml"
     config.write_text(
         f"# K1 Rev.3, motion extracted from a video by tools/video/video_to_k1.py ({video.name}); values of configs/mimicnow_k1.yaml.\n{body}"

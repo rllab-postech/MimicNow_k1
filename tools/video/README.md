@@ -27,7 +27,7 @@ file with `--track`.
 
 ## Running without external position tracking
 
-A policy trained with `root_feedback` observes its horizontal offset to the reference. `mimicnow/odometer.py` estimates it from the joint
+A policy trained with `root_feedback` (`python3 k1.py train NAME --know-position`; off by default, because the real robot's software has no position) observes its horizontal offset to the reference. `mimicnow/odometer.py` estimates it from the joint
 encoders, the IMU and the leg kinematics. The policy itself is unchanged.
 
 ```bash

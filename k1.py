@@ -7,9 +7,9 @@
     python k1.py video clip.mp4 --name my_dance     person video -> K1 motion, with a preview to look at
     python k1.py train my_dance [--minutes 45]      train, evaluate and record a video ("dance": the two dances of ROBOTIS)
     python k1.py play my_dance                      record the newest policy of a motion again
-    python k1.py odometer my_dance                  estimate the position from the robot's own sensors, and measure the drift
-    python k1.py train my_dance --robot             train a policy that the real robot's software can run
     python k1.py export my_dance                    write the files for the robot and test them in MuJoCo with delays, noise and pushes
+    python k1.py train my_dance --know-position     simulation only: the policy observes its position and stays in place
+    python k1.py odometer my_dance                  for such a policy: estimate the position from the robot's own sensors, measure the drift
 
 Every command prints the scripts it runs; they have more options. Guides: README.md, docs/GUIDE_ko.md and docs/ROBOT_ko.md (Korean).
 """
@@ -73,17 +73,26 @@ class Motion:
         ]
         return sorted(found, key=lambda p: (p / "final.pt").stat().st_mtime)
 
-    def newest(self, robot=False):
-        found = [r for r in self.runs() if not (robot and json.loads((r / "args.json").read_text()).get("root_feedback"))]
-        if not found and robot:
-            sys.exit(f"No policy of {self.name!r} runs on the robot (they need to know their position). Train one: python k1.py train {self.name} --robot")
+    def newest(self, position=None):
+        """The newest run; position=True or False: only policies that do or do not observe their position."""
+        found = [
+            r
+            for r in self.runs()
+            if position is None or position == bool(json.loads((r / "args.json").read_text()).get("root_feedback"))
+        ]
+        if not found and self.runs() and position:
+            sys.exit(f"No policy of {self.name!r} observes its position. Train one: python k1.py train {self.name} --know-position")
+        if not found and self.runs():
+            sys.exit(f"No policy of {self.name!r} runs on the robot (they need to know their position). Train one: python k1.py train {self.name}")
         if not found:
             sys.exit(f"{self.name!r} is not trained yet: python k1.py train {self.name}")
         return found[-1]
 
-    def robot_config(self, run_dir):
-        """The config without the inputs that a real robot does not have."""
-        text = re.sub(r"(?m)^(root_feedback|reward_root_pos_std):.*\n", "", self.config.read_text())
+    def run_config(self, run_dir, position):
+        """The config of a run. The position is an input only on request: a real robot does not know it (older configs have it on)."""
+        text = re.sub(r"(?m)^(root_feedback|reward_root_pos_std):.*\n?", "", self.config.read_text())
+        if position:
+            text = text.rstrip() + "\n\n# Observe the horizontal offset to the reference, up to 0.3 m\nroot_feedback: 0.3\nreward_root_pos_std: 0.15\n"
         path = run_dir.with_name(run_dir.name + ".yaml")
         path.parent.mkdir(exist_ok=True)
         path.write_text(text)
@@ -200,11 +209,13 @@ def video(args, rest):
 
 
 def train(args):
+    if args.robot and args.know_position:
+        sys.exit("--robot and --know-position exclude each other")
     motion = Motion(args.name)
     motion.prepare()
     minutes = args.minutes or (30 if motion.dance else 45)
     out = motion.new_run()
-    config = motion.robot_config(out) if args.robot else motion.config
+    config = motion.run_config(out, args.know_position)
     run(
         PYTHON,
         "scripts/train.py",
@@ -237,12 +248,17 @@ def train(args):
         print(
             f"  {name}: {end}, score {r['norm_return']:.3f}, body position error {100 * r['body_position_rmse_m']:.1f} cm"
         )
+    print(
+        f"\nThis policy observes its position: simulation only. Next: python k1.py odometer {motion.name}"
+        if args.know_position
+        else f"\nFiles for the real robot: python k1.py export {motion.name}"
+    )
 
 
 def export(args):
     motion = Motion(args.name)
     motion.prepare()
-    checkpoint = motion.newest(robot=True) / "final.pt" if motion.runs() or not motion.dance else ROOT / "checkpoints/k1_dance.pt"
+    checkpoint = motion.newest(position=False) / "final.pt" if motion.runs() or not motion.dance else ROOT / "checkpoints/k1_dance.pt"
     out = checkpoint.parent / "robot" if checkpoint.parent.name.startswith("k1_") else ROOT / "runs/k1_demo/robot"
     run(PYTHON, "scripts/export_robot_policy.py", "--checkpoint", checkpoint, "--motion-dir", motion.store, "--name", motion.name, "--out-dir", out)
     folder = out / f"mimic/rllab_{motion.name}"
@@ -256,7 +272,7 @@ def export(args):
 def play(args):
     motion = Motion(args.name)
     motion.prepare()
-    out = motion.newest()
+    out = motion.newest(position=True if args.odometer else None)
     odometer = out / "odometer/odometer.pt"
     if args.odometer and not odometer.exists():
         sys.exit(f"No odometer yet: python k1.py odometer {args.name}")
@@ -271,11 +287,7 @@ def play(args):
 def odometer(args):
     motion = Motion(args.name)
     motion.prepare()
-    if not re.search(r"(?m)^root_feedback: 0*\.?0*[1-9]", motion.config.read_text()):
-        sys.exit(
-            f"The policy of {args.name!r} does not observe its position: set root_feedback in {motion.config.relative_to(ROOT)} and train again"
-        )
-    run_dir = motion.newest()
+    run_dir = motion.newest(position=True)
     out = run_dir / "odometer"
     out.mkdir(exist_ok=True)
     policy = ["--checkpoint", run_dir / "final.pt", "--motion-dir", motion.store]
@@ -318,7 +330,12 @@ def main():
     c.add_argument("--minutes", type=float, help="Training time (default: 45; dance: 30)")
     c.add_argument("--seed", type=int, default=0)
     c.set_defaults(go=train)
-    c.add_argument("--robot", action="store_true", help="For the real robot: without the inputs it does not have")
+    c.add_argument(
+        "--know-position",
+        action="store_true",
+        help="Observe the position: stays in place over long motions, but cannot be exported to the real robot",
+    )
+    c.add_argument("--robot", action="store_true", help=argparse.SUPPRESS)  # the default now; kept for older instructions
     c = sub.add_parser("export", help="files for the real robot, tested in MuJoCo")
     c.add_argument("name")
     c.set_defaults(go=export)

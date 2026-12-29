@@ -14,10 +14,10 @@ What this project adds on top of [MimicNow](https://github.com/wangyenjen/MimicN
 
 - **K1 support**: the 23-joint K1 Rev.3 next to the original Unitree G1.
 - **Motions from ordinary videos**, without a mocap suit or an account: extraction, retargeting, arms and hops corrected for the K1.
-- **Long motions that stay in place**: 3 cm from the start after 4 min 41 s in simulation, instead of 73 cm.
-- **A learned odometer**, so that the policy does not depend on motion capture.
-- **Files for the real robot**: policies export to the format of ROBOTIS's `ai_sapiens_sim2real` and are tested in MuJoCo with late commands,
+- **Files for the real robot**: policies use only inputs that the K1 has, export to the format of ROBOTIS's `ai_sapiens_sim2real` and are tested in MuJoCo with late commands,
   sensor noise, pushes and differing robots.
+- **Long motions that stay in place** (simulation only, `--know-position`): 3 cm from the start after 4 min 41 s, instead of 73 cm; with a **learned
+  odometer** instead of motion capture.
 - **One command per step**, and a trained example.
 
 > **Tested in simulation only.** Nothing here has run on a real K1 yet. Do not put a policy on the robot without your own safety checks, a
@@ -43,8 +43,7 @@ Train the dances yourself (30 minutes): `python3 k1.py train dance`
 python3 k1.py setup --video                                             # once, about 16 GB, no account needed
 python3 k1.py video clip.mp4 --name my_dance --start 5 --duration 30    # motion + preview video
 python3 k1.py train my_dance                                            # 45 minutes: policy, score, video
-python3 k1.py odometer my_dance                                         # optional: no motion capture needed
-python3 k1.py play my_dance --odometer
+python3 k1.py export my_dance                                           # files for the real robot, tested in MuJoCo
 ```
 
 **Look at the preview before training** (`data/k1_motions/my_dance/my_dance_preview.mp4`): a policy cannot be better than its motion. Best input:
@@ -56,21 +55,23 @@ a fixed camera, one person, the whole body always in view, a flat floor. Black b
 | `setup [--video]` | downloads meshes, video tools | `third_party/`, `~/k1-motion` |
 | `demo` | plays the released dance policy | `runs/k1_demo/` |
 | `video CLIP --name NAME` | person video to K1 motion | `data/k1_motions/NAME/`, `configs/k1_NAME.yaml` |
-| `train NAME [--minutes M]` | trains, evaluates, records | `runs/k1_NAME/` |
+| `train NAME [--minutes M]` | trains a policy for the real robot, evaluates, records | `runs/k1_NAME/` |
+| `train NAME --know-position` | the same, but the policy observes its position: simulation only | `runs/k1_NAME/` |
 | `play NAME [--odometer]` | records the newest policy | `runs/k1_NAME/videos*/` |
-| `export NAME [--config FILE]` | files for the robot, MuJoCo test | `runs/k1_NAME/robot/` |
-| `odometer NAME` | trains the odometer, measures the drift | `runs/k1_NAME/odometer/` |
+| `export NAME` | files for the robot, MuJoCo test | `runs/k1_NAME/robot/` |
+| `odometer NAME` | for a `--know-position` policy: trains the odometer, measures the drift | `runs/k1_NAME/odometer/` |
 
 ## The real robot
 
 ```bash
-python3 k1.py train my_dance --robot    # only inputs that the robot has (the two dances need no extra training)
-python3 k1.py export my_dance           # policy.onnx, sim2real.yaml, motion .csv, config entries; then the MuJoCo test
+python3 k1.py train my_dance     # only inputs that the robot has: root_feedback is off (the two dances need no extra training)
+python3 k1.py export my_dance    # policy.onnx, sim2real.yaml, motion .csv, config entries; then the MuJoCo test
 ```
 
 ROBOTIS's robot software already reads BlinkMimic policies, and MimicNow's inputs have the same content, so the software needs no change. The
-export is checked against the original policy and against ROBOTIS's own test vectors; its ROS 2 program itself was not run. A policy with `root_feedback`
-or the odometer cannot be exported: the robot software has no place for a position. Installation, checks and the order of tests on the gantry:
+export is checked against the original policy and against ROBOTIS's own test vectors; its ROS 2 program itself was not run. A policy trained with
+`--know-position` (`root_feedback: 0.3`) cannot be exported, with or without the odometer: the robot software has no place for a position. `video` and `train` made such policies by
+default until 29 December 2026; `grep root_feedback runs/k1_NAME/args.json` shows 0.0, or nothing, for a policy that can be exported. Train the others again. Installation, checks and the order of tests on the gantry:
 [docs/ROBOT_ko.md](docs/ROBOT_ko.md) (Korean).
 
 Dance1 and Dance2 are also ready to install, without training or exporting: [Releases](https://github.com/rllab-postech/MimicNow_k1/releases).
@@ -84,6 +85,9 @@ One training run each on an RTX A6000, evaluated in simulation over the whole mo
 | Dance1 / Dance2 (6 s each) | 30 min | 0.979 / 0.983 | 2.0 / 2.0 cm |
 | Gymnastics from a video (4 min 41 s) | 45 min | 0.961 | 3.3 cm |
 | Group dance from a video (3 min 2 s) | 45 min | 0.950 | 3.8 cm |
+
+The two motions from videos were trained with `--know-position`. Without it, as for the real robot, earlier policies scored 0.901 (gymnastics) and 0.882 (group dance,
+from a less clean motion): they complete the motion too, but drift away from their place.
 
 **Compared with BlinkMimic**, one of the methods that ROBOTIS ships for the K1 in [cyclo_lab](https://github.com/ROBOTIS-GIT/cyclo_lab) (commit fa320af), after the same 30 minutes on the
 same GPU and scored by one script:
@@ -101,7 +105,7 @@ Distance from where the K1 should be at the end of the motion:
 
 | how the policy knows its position | gymnastics | group dance |
 |---|---|---|
-| not at all (earlier policies) | 73 cm | 111 cm |
+| not at all: **default, as on the real robot** (earlier policies) | 73 cm | 111 cm |
 | exact position | 3 cm | 2 cm |
 | **odometer** | 3 cm | 8 cm |
 | **odometer**, sensor noise | 13 cm | 12 cm |
