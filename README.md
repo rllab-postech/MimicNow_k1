@@ -76,8 +76,8 @@ to work while the robot program runs, and puts the previous state back if anythi
 `python3 deploy.py --host root@k1-SERIAL.local`.
 
 ROBOTIS's robot software already reads BlinkMimic policies, and MimicNow's inputs have the same content, so the software needs no change. The
-export is checked against the original policy and against ROBOTIS's own test vectors; its ROS 2 program (0.8.1) loads the files, but was not run
-with a robot, simulated or real. A policy trained with
+export is checked against the original policy and against ROBOTIS's own test vectors; its complete ROS 2 stack (0.8.1: robot program,
+controllers, safety controller, gantry, remote control messages) danced both dances in ROBOTIS's MuJoCo simulation, 24 of 24 runs without a fall. It was not run on a real robot. A policy trained with
 `--know-position` (`root_feedback: 0.3`) cannot be exported, with or without the odometer: the robot software has no place for a position. `video` and `train` made such policies by
 default until 29 December 2026; `grep root_feedback runs/k1_NAME/args.json` shows 0.0, or nothing, for a policy that can be exported. Train the others again. Installation, checks and the order of tests on the gantry:
 [docs/ROBOT_ko.md](docs/ROBOT_ko.md) (Korean).
