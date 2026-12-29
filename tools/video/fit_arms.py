@@ -10,6 +10,7 @@ person's do, the hand keeps the retargeted palm direction, and the joints move s
 straight or sideways arm). Where an arm would come closer than ``--gap`` to the trunk or a leg it is pushed away, just enough.
 ``--elbow-bias``: GEM-X shows straight arms with about this bend [deg]; it is removed from small bends and fades out for large ones.
 """
+
 import argparse
 import os
 from pathlib import Path
@@ -24,11 +25,15 @@ sys.path.insert(0, str(ROOT))
 os.environ["MIMICNOW_ROBOT"] = "k1"
 from mimicnow.robot import JOINT_NAMES, MJCF_PATH  # noqa: E402
 
-TO_ROBOT = np.array([[0., 0, 1], [1, 0, 0], [0, 1, 0]])  # SOMA (Y up, facing Z) -> robot world (Z up, facing X)
+TO_ROBOT = np.array([[0.0, 0, 1], [1, 0, 0], [0, 1, 0]])  # SOMA (Y up, facing Z) -> robot world (Z up, facing X)
 ARM = ("shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_roll")
-AXES = np.array([[0., 1, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0]])
-BODY = ("pelvis", "torso_link", *(f"{s}_{b}_link" for s in ("left", "right") for b in ("hip_pitch", "hip_roll", "hip_yaw", "knee")))
-CONTACT = 2000.  # weight of a missing metre of distance, squared, against the directions
+AXES = np.array([[0.0, 1, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0]])
+BODY = (
+    "pelvis",
+    "torso_link",
+    *(f"{s}_{b}_link" for s in ("left", "right") for b in ("hip_pitch", "hip_roll", "hip_yaw", "knee")),
+)
+CONTACT = 2000.0  # weight of a missing metre of distance, squared, against the directions
 unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)  # noqa: E731
 
 
@@ -61,7 +66,7 @@ def solve(q0, target, weight, limits, smooth, prior, fast, contacts=None, steps=
     """Gauss-Newton over the whole track: directions, smoothness (much stiffer above ``fast`` rad per frame), a weak pull of the
     two roll joints to zero, and ``contacts`` = (linearization point, gradients (N, C, 5), distances to regain (N, C))."""
     q, N = q0.copy(), len(q0)
-    neutral = np.array([0., 0., prior, 0., prior])
+    neutral = np.array([0.0, 0.0, prior, 0.0, prior])
     for _ in range(steps):
         v, Jac = chain(q)
         r = (target - v) * weight[None, :, None]
@@ -70,7 +75,7 @@ def solve(q0, target, weight, limits, smooth, prior, fast, contacts=None, steps=
         if contacts is not None:
             at, G, need = contacts
             left = np.maximum(need - np.einsum("ncj,nj->nc", G, q - at), 0)
-            active = np.where((need > 0) & (left > -1e-3), CONTACT, 0.)
+            active = np.where((need > 0) & (left > -1e-3), CONTACT, 0.0)
             A += np.einsum("ncj,nci,nc->nji", G, G, active * (left > 0))
             b += np.einsum("ncj,nc,nc->nj", G, left, active)
         D = np.diff(q, axis=0)
@@ -84,7 +89,7 @@ def solve(q0, target, weight, limits, smooth, prior, fast, contacts=None, steps=
         band = np.zeros((6, 5 * N))  # upper banded storage: blocks on the diagonal, -w five columns away
         for d in range(5):
             for i in range(5 - d):
-                band[5 - d, i + d::5] = A[:, i, i + d]
+                band[5 - d, i + d :: 5] = A[:, i, i + d]
         band[0, 5:] = -w.ravel()
         dq = solveh_banded(band, b.ravel()).reshape(N, 5)
         q = np.clip(q + np.clip(dq, -0.3, 0.3), *limits)
@@ -96,7 +101,7 @@ def solve(q0, target, weight, limits, smooth, prior, fast, contacts=None, steps=
 def remove_bias(u, f, bias):
     """Forearm direction with the extraction's constant elbow bend taken off."""
     phi = np.arccos(np.clip((u * f).sum(-1), -1, 1))
-    new = np.maximum(phi - np.radians(bias) * np.exp(-(phi / np.radians(60)) ** 2), 0)
+    new = np.maximum(phi - np.radians(bias) * np.exp(-((phi / np.radians(60)) ** 2)), 0)
     side = unit(f - (f * u).sum(-1, keepdims=True) * u)
     return np.cos(new)[:, None] * u + np.sin(new)[:, None] * side
 
@@ -105,12 +110,16 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("soma"), p.add_argument("input"), p.add_argument("output")
     p.add_argument("--smooth", type=float, default=0.2)
-    p.add_argument("--fast", type=float, default=8., help="Joint speed [rad/s] above which the smoothness term stiffens")
+    p.add_argument(
+        "--fast", type=float, default=8.0, help="Joint speed [rad/s] above which the smoothness term stiffens"
+    )
     p.add_argument("--rounds", type=int, default=25, help="Rounds of the collision correction")
     p.add_argument("--prior", type=float, default=0.002)
     p.add_argument("--hand", type=float, default=0.3, help="Weight of the palm direction (arm directions: 1)")
-    p.add_argument("--elbow-bias", type=float, default=15.)
-    p.add_argument("--gap", type=float, default=0.01, help="Smallest distance [m] between an arm and the trunk or a leg")
+    p.add_argument("--elbow-bias", type=float, default=15.0)
+    p.add_argument(
+        "--gap", type=float, default=0.01, help="Smallest distance [m] between an arm and the trunk or a leg"
+    )
     args = p.parse_args()
     z, x = np.load(args.soma, allow_pickle=False), np.loadtxt(args.input, delimiter=",")
     names, P = [str(n) for n in z["names"]], z["transforms"][..., :3, 3].astype(np.float64) @ TO_ROBOT.T
@@ -139,12 +148,14 @@ def main():
     lateral = unit((joint("LeftLeg") - joint("RightLeg")) * [1, 1, 0])
     side_ = unit(pelvis * [1, 1, 0])
     turn = np.degrees(np.arctan2(lateral[:, 0] * side_[:, 1] - lateral[:, 1] * side_[:, 0], (lateral * side_).sum(1)))
-    quarter = round(np.degrees(np.angle(np.exp(1j * np.radians(turn)).mean())) / 90) * 90  # the two worlds differ by quarter turns
+    quarter = (
+        round(np.degrees(np.angle(np.exp(1j * np.radians(turn)).mean())) / 90) * 90
+    )  # the two worlds differ by quarter turns
     off = np.abs((turn - quarter + 180) % 360 - 180)
     print(f"robot world turned by {quarter} deg; pelvis headings then differ by {np.median(off):.1f} deg (median)")
     if np.median(off) > 10:
         raise SystemExit("The robot's pelvis does not follow the person's: coordinate frames differ")
-    P = P @ rotation(np.array([0., 0, 1]), np.radians([quarter]))[0].T
+    P = P @ rotation(np.array([0.0, 0, 1]), np.radians([quarter]))[0].T
     local = lambda v: np.einsum("nji,nj->ni", torso, v)  # noqa: E731
     for s, S in (("left", "Left"), ("right", "Right")):
         u = local(unit(joint(S + "ForeArm") - joint(S + "Arm")))
@@ -155,7 +166,7 @@ def main():
         limits = m.jnt_range[ids].T + np.array([[0.01], [-0.01]])
         arm = geoms((f"{s}_elbow_link", f"{s}_wrist_roll_rubber_hand"))
         reach = {g: m.geom_rbound[g] for g in arm + trunk}
-        target, weight = np.stack((u, f, h), 1), np.array([1., 1., args.hand])
+        target, weight = np.stack((u, f, h), 1), np.array([1.0, 1.0, args.hand])
         fast = args.fast / float(z["fps"])
         x[:, columns] = solve(x[:, columns], target, weight, limits, args.smooth, args.prior, fast, steps=40)
         history = []
@@ -184,8 +195,10 @@ def main():
         v, _ = chain(x[:, columns])
         error = np.degrees(np.arccos(np.clip((v[:, :2] * np.stack((u, f), 1)).sum(-1), -1, 1)))
         speed = np.abs(np.diff(x[:, columns], axis=0)).max() * float(z["fps"])
-        print(f"{s} arm: direction error median {np.median(error):.1f}, 95% {np.percentile(error, 95):.1f} deg; closest to the "
-              f"body {100 * gap.min():.1f} cm (below 0 in {np.mean(gap < 0):.1%} of the frames, {len(history)} rounds); peak joint speed {speed:.1f} rad/s")
+        print(
+            f"{s} arm: direction error median {np.median(error):.1f}, 95% {np.percentile(error, 95):.1f} deg; closest to the "
+            f"body {100 * gap.min():.1f} cm (below 0 in {np.mean(gap < 0):.1%} of the frames, {len(history)} rounds); peak joint speed {speed:.1f} rad/s"
+        )
     np.savetxt(args.output, x, delimiter=",", fmt="%.9f")
 
 

@@ -1,5 +1,6 @@
 """ROBOTIS AI Sapiens K1 Rev.3 (23 DoF): description from ROBOTIS-GIT/ai_sapiens (tools/prepare_k1.py), motor
 constants, default pose and tracked bodies from ROBOTIS-GIT/cyclo_lab (K1_REV1_INERTIA_TUNED_CFG, SuperMimic task)."""
+
 import math
 
 DESCRIPTION = "k1_description"

@@ -1,82 +1,101 @@
-# MimicNow: Full-Coverage, Large-Scale Motion Tracking in Minutes via World-Model Curricula
+# RLLAB K1 Motion Tracking
 
-> **Fork with ROBOTIS AI Sapiens K1 support**: training on K1 motions and on motions from a video, see [K1.md](K1.md).
-> The rest of this page is the original README.
+Whole-body motion tracking for the **ROBOTIS AI Sapiens K1** humanoid, by [RLLAB](https://github.com/rllab-postech) (Robot Learning Lab,
+POSTECH). Give it a video of a person: it extracts the motion, fits it to the K1, trains a policy and shows the result in a
+physics simulation.
 
-[Project page](https://mimicnow.github.io) · [Paper](https://arxiv.org/abs/2612.39768)
+[한국어 사용법](docs/GUIDE_ko.md) · [Results](#results) · [Credits](#credits)
 
-One motion-tracking policy for all 129,514 BONES-SEED clips on a 29-DoF Unitree G1, trained in 15 minutes on one
-RTX 5090 (900 s from process start to the final checkpoint, compilation included), with self-collisions simulated in
-training and evaluation. The method is described in the paper.
+![The K1 dancing Dance1 and Dance2 in simulation](docs/k1_dance.gif)
 
-## Setup
+*Dance1 and Dance2, each with the motion to follow on the left and the trained policy in the physics simulation on the right.*
 
-```bash
-tools/setup_env.sh        # Isaac Lab (Newton backend) + requirements.lock.txt in .venv
-```
+What this project adds on top of [MimicNow](https://github.com/wangyenjen/MimicNow), the training method it is built on:
 
-Requires Python 3.12 with its headers and a C compiler (kernels are compiled at start-up).
+- **K1 support**: the 23-joint K1 Rev.3 next to the original Unitree G1.
+- **Motions from ordinary videos**, without a mocap suit or an account: extraction, retargeting, arms and hops corrected for the K1.
+- **Long motions that stay in place**: 3 cm from the start after 4 min 41 s in simulation, instead of 73 cm.
+- **A learned odometer**, so that the policy does not depend on motion capture.
+- **One command per step**, and a trained example.
 
-Data: BONES-SEED is gated on Hugging Face; set `HF_TOKEN`.
+> **Simulation only.** Nothing here has run on a real K1. Do not put a policy on the robot without your own safety checks, a gantry and
+> an emergency stop.
 
-```bash
-.venv/bin/python tools/download_bones_seed.py
-.venv/bin/python tools/prepare_bones_seed.py --workers 8 --clip-indices configs/bones_seed_paper_129514_indices.txt
-.venv/bin/python tools/prepare_curricula.py
-```
+## Quick start
 
-This prepares the 129,514-clip subset of BONES-SEED (mirrors included) that the paper uses, given by clip numbers in
-`configs/bones_seed_paper_129514_indices.txt`. Without `--clip-indices`, all 142,220 clips are prepared. See
-`tools/README.md` for details.
-
-## Train
+Linux, an NVIDIA GPU (tested on an RTX A6000, 48 GB), [uv](https://docs.astral.sh/uv/), ffmpeg, a C compiler and the Python 3.12 headers.
 
 ```bash
-.venv/bin/python scripts/warm_cache.py --cache-dir runs/code_cache     # once per machine, about 8 minutes
-.venv/bin/python scripts/train.py --config configs/mimicnow.yaml --seed 0 --run-dir runs/seed0 \
-    --cache-dir runs/code_cache --evaluate
+git clone https://github.com/rllab-postech/MimicNow_k1.git && cd MimicNow_k1
+tools/setup_env.sh          # Python environment
+python3 k1.py setup         # K1 meshes for the videos
+python3 k1.py check         # is everything there?
+python3 k1.py demo          # plays the trained dances -> runs/k1_demo/dance1.mp4, dance2.mp4
 ```
 
-The 900 s budget (`--max-wall-seconds`) includes compilation, so warm the cache first; the reported runs did. The
-policy is written to `runs/seed0/final.pt`.
+Train the dances yourself (30 minutes): `python3 k1.py train dance`
 
-On a GPU without FP8 tensor cores (CUDA compute capability below 8.9) add `fp8: false` to the config, and
-`amp_dtype: fp32` where bf16 is not native either. The schedule is in wall-clock seconds on an RTX 5090, so on a
-slower card scale `--max-wall-seconds`, `screen_evidence_every_s` and `handin_ema_start_s` together.
-
-## Evaluate
+## Your own video
 
 ```bash
-.venv/bin/python scripts/evaluate.py --checkpoint checkpoints/mimicnow_seed0.pt --output runs/eval_seed0.json
+python3 k1.py setup --video                                             # once, about 16 GB, no account needed
+python3 k1.py video clip.mp4 --name my_dance --start 5 --duration 30    # motion + preview video
+python3 k1.py train my_dance                                            # 45 minutes: policy, score, video
+python3 k1.py odometer my_dance                                         # optional: no motion capture needed
+python3 k1.py play my_dance --odometer
 ```
 
-Every clip is played once from its first frame; a clip fails when the pelvis height error exceeds 0.25 m or the tilt
-error exceeds 0.8. About 5 minutes on an RTX 5090.
+**Look at the preview before training** (`data/k1_motions/my_dance/my_dance_preview.mp4`): a policy cannot be better than its motion. Best input:
+a fixed camera, one person, the whole body always in view, a flat floor. Black bars, several people, jumps and other cases: [tools/video/README.md](tools/video/README.md).
+
+| command | does | writes |
+|---|---|---|
+| `check` | checks GPU, environment and tools | |
+| `setup [--video]` | downloads meshes, video tools | `third_party/`, `~/k1-motion` |
+| `demo` | plays the released dance policy | `runs/k1_demo/` |
+| `video CLIP --name NAME` | person video to K1 motion | `data/k1_motions/NAME/`, `configs/k1_NAME.yaml` |
+| `train NAME [--minutes M]` | trains, evaluates, records | `runs/k1_NAME/` |
+| `play NAME [--odometer]` | records the newest policy | `runs/k1_NAME/videos*/` |
+| `odometer NAME` | trains the odometer, measures the drift | `runs/k1_NAME/odometer/` |
 
 ## Results
 
-`checkpoints/mimicnow_seed{0..9}.pt` are the 10 reported training runs (one per seed, 15 minutes each, the EMA
-policy). Evaluated with `scripts/evaluate.py` on the 129,514-clip store prepared as above:
+One training run each on an RTX A6000, evaluated in simulation over the whole motion. No run fell.
 
-| seed | failed / 129,514 | normalized return |
+| motion | training | score (1 is perfect) | body position error |
+|---|---|---|---|
+| Dance1 / Dance2 (6 s each) | 30 min | 0.970 / 0.985 | 2.4 / 1.9 cm |
+| Gymnastics from a video (4 min 41 s) | 45 min | 0.961 | 3.3 cm |
+| Group dance from a video (3 min 2 s) | 45 min | 0.950 | 3.8 cm |
+
+Distance from where the K1 should be at the end of the motion:
+
+| how the policy knows its position | gymnastics | group dance |
 |---|---|---|
-| 0 | 0 | 0.9546 |
-| 1 | 0 | 0.9540 |
-| 2 | 0 | 0.9522 |
-| 3 | 0 | 0.9544 |
-| 4 | 0 | 0.9525 |
-| 5 | 0 | 0.9532 |
-| 6 | 0 | 0.9524 |
-| 7 | 0 | 0.9542 |
-| 8 | 0 | 0.9538 |
-| 9 | 0 | 0.9535 |
+| not at all (earlier policies) | 73 cm | 111 cm |
+| exact position | 3 cm | 2 cm |
+| **odometer** | 3 cm | 8 cm |
+| **odometer**, sensor noise | 13 cm | 12 cm |
+| **odometer**, sensor noise, varied robot and floor (mean of 48 runs; worst) | 20 cm (76) | 18 cm (42) |
 
-0 failed clips in every run; normalized return 0.9535 ± 0.0009 (mean ± sample SD over the 10 seeds).
+Known limits: the ankles track worst (5 to 7 cm). Hops reach about 40% of the person's height. The odometer was tested only on the two motions it
+was trained on, and assumes a flat floor, a known start and an IMU heading without drift.
+The two source videos, their motions and their policies are not included, because the videos are not ours to share.
 
-**Reproducibility.** Due to GPU nondeterminism and wall-clock-based training schedules, results may vary slightly
-across runs.
+## How it works
 
-## Citation
+1. **Motion** (`tools/video/`): GEM-X estimates the body motion, ROBOTIS's soma-retargeter fits it to the K1, `fit_arms.py` corrects the arms, and
+   `measure_jumps.py` restores the hops. `tools/prepare_k1.py` writes the training data.
+2. **Training** (`mimicnow/`, `scripts/train.py`): MimicNow learns a world model of the robot and trains the policy inside it.
+3. **Position** (`mimicnow/odometer.py`): a small network estimates the K1's movement from the joint encoders, the IMU and the leg kinematics.
+
+`configs/mimicnow_k1.yaml` has all training settings. The original BONES-SEED / Unitree G1 experiments still work as described in
+[docs/MIMICNOW.md](docs/MIMICNOW.md).
+
+## Credits
+
+This project is a fork of **[MimicNow](https://github.com/wangyenjen/MimicNow)** by Yen-Jen Wang, Shuying Deng, Haozhe Jiang, S. Shankar Sastry, Haozhi Qi and Pieter
+Abbeel. The training method and most of the training code are theirs. If you use this repository in research, please cite their paper:
 
 ```bibtex
 @misc{wang2026mimicnow,
@@ -90,15 +109,14 @@ across runs.
 }
 ```
 
-## Acknowledgements and license
+- **ROBOTIS**: the K1 model ([ai_sapiens](https://github.com/ROBOTIS-GIT/ai_sapiens)), motor constants, Dance1 and Dance2 ([cyclo_lab](https://github.com/ROBOTIS-GIT/cyclo_lab)), and
+  [soma-retargeter](https://github.com/ROBOTIS-GIT/soma-retargeter). This is not an official ROBOTIS project.
+- **NVIDIA**: [GEM-X](https://github.com/NVlabs/GEM-X) and [SOMA-X](https://github.com/NVlabs/SOMA-X), installed separately under their own licences.
+- **[XMimic](https://github.com/nico-bohlinger/xmimic)** by Nico Bohlinger: its notes gave the idea of the odometer. The implementation here is our own.
+- The acknowledgements of the original authors are in [docs/MIMICNOW.md](docs/MIMICNOW.md#acknowledgements-and-license).
 
-Training data includes [Motion Data by Bones Studio](https://bones.studio/). BONES-SEED is not included; its use is
-subject to the BONES Motion Capture Dataset License Agreement.
+## License
 
-We thank Qiayuan Liao for providing the 129,514-clip BONES-SEED subset used in SuperMimic, which we release as clip
-numbers in `configs/bones_seed_paper_129514_indices.txt`. We thank Nico Bohlinger for suggesting how to release this
-subset.
-
-The code is released under the [Apache License 2.0](LICENSE). The Unitree G1 model in `data/g1_description/` and
-`data/g1_usd/` is Unitree Robotics' `g1_29dof_rev_1_0` from [unitree_ros](https://github.com/unitreerobotics/unitree_ros),
-under the BSD 3-Clause License ([data/g1_description/LICENSE](data/g1_description/LICENSE)).
+[Apache License 2.0](LICENSE), as the original. The K1 model ([licence](data/k1_description/LICENSE)) and the dances ([licence](data/k1_dances/LICENSE)) are ROBOTIS's
+under Apache 2.0; the G1 model ([licence](data/g1_description/LICENSE)) is Unitree's under BSD 3-Clause. The files of MimicNow that we changed are listed in
+[docs/CHANGES.md](docs/CHANGES.md).

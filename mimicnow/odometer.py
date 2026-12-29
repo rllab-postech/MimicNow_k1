@@ -12,6 +12,7 @@ reference). Two parts:
 
 The idea is from the notes of XMimic (T22-T26); its code is not public and this is an independent implementation.
 """
+
 from __future__ import annotations
 
 import mujoco
@@ -39,7 +40,7 @@ def sole_points() -> torch.Tensor:
         b, v = m.body(name).id, []
         for g in np.flatnonzero((m.geom_bodyid == b) & (m.geom_contype > 0)):
             k = m.geom_dataid[g]
-            x = m.mesh_vert[m.mesh_vertadr[k]:][:m.mesh_vertnum[k]]
+            x = m.mesh_vert[m.mesh_vertadr[k] :][: m.mesh_vertnum[k]]
             R = np.zeros(9)
             mujoco.mju_quat2Mat(R, m.geom_quat[g])
             v.append(x @ R.reshape(3, 3).T + m.geom_pos[g])
@@ -60,13 +61,15 @@ class LegKinematics:
         """Sole points (n, 10, 3) in the pelvis frame from the measured joint positions relative to the default pose."""
         n, dev = len(q_rel), q_rel.device
         z = torch.zeros(n, 3, device=dev)
-        P, R, _, _ = self.kin.forward(z, torch.eye(3, device=dev).expand(n, 3, 3), z, z, q_rel + self.default_q, torch.zeros_like(q_rel), True)
+        P, R, _, _ = self.kin.forward(
+            z, torch.eye(3, device=dev).expand(n, 3, 3), z, z, q_rel + self.default_q, torch.zeros_like(q_rel), True
+        )
         return (P[:, self.feet].unsqueeze(2) + self.points @ R[:, self.feet].transpose(-1, -2)).flatten(1, 2)
 
 
 def measured_rotation(o, ref_R):
     """Pelvis orientation from the observed orientation relative to the reference (6D, noisy) and the reference."""
-    x, y = o[..., 3 * NUM_J + 6:3 * NUM_J + 12].unflatten(-1, (3, 2)).unbind(-1)
+    x, y = o[..., 3 * NUM_J + 6 : 3 * NUM_J + 12].unflatten(-1, (3, 2)).unbind(-1)
     x = nn.functional.normalize(x, dim=-1)
     y = nn.functional.normalize(y - (x * y).sum(-1, keepdim=True) * x, dim=-1)
     rel = torch.stack((x, y, torch.linalg.cross(x, y)), -1)
@@ -79,7 +82,9 @@ def filter_rotation(R, gyro_old, gyro, measured):
 
 
 def frame_features(o, points):
-    return torch.cat((o[..., :NUM_J], 0.1 * o[..., NUM_J:2 * NUM_J], o[..., 2 * NUM_J:3 * NUM_J + 6], points.flatten(-2)), -1)
+    return torch.cat(
+        (o[..., :NUM_J], 0.1 * o[..., NUM_J : 2 * NUM_J], o[..., 2 * NUM_J : 3 * NUM_J + 6], points.flatten(-2)), -1
+    )
 
 
 class OdometerNet(nn.Module):
@@ -105,7 +110,7 @@ class OdometerNet(nn.Module):
         w = points @ R.transpose(-1, -2)  # sole points relative to the pelvis, world axes
         move = w[..., :-1, :, :] - w[..., 1:, :, :]  # pelvis motion if that point stands still
         local = move @ R[..., 1:, :, :]  # the same in the pelvis frame
-        x = torch.cat((((frames - self.mean) / self.std).flatten(-2), 50. * local.flatten(-3)), -1)
+        x = torch.cat((((frames - self.mean) / self.std).flatten(-2), 50.0 * local.flatten(-3)), -1)
         y = self.net(x)
         still = (torch.softmax(y[..., :-3], -1).unsqueeze(-1) * move[..., -1, :, :]).sum(-2)
         return still + 0.02 * (R[..., -1, :, :] @ y[..., -3:].unsqueeze(-1)).squeeze(-1)
@@ -115,7 +120,11 @@ class Odometer:
     """Runs the network next to a simulator or robot and replaces the exact offset in the policy's observation."""
 
     def __init__(self, checkpoint, n, kin, motion, default_q, device):
-        ck = torch.load(checkpoint, map_location=device, weights_only=True) if isinstance(checkpoint, (str, bytes)) or hasattr(checkpoint, "__fspath__") else checkpoint
+        ck = (
+            torch.load(checkpoint, map_location=device, weights_only=True)
+            if isinstance(checkpoint, (str, bytes)) or hasattr(checkpoint, "__fspath__")
+            else checkpoint
+        )
         if not ROOT_FEEDBACK:
             raise ValueError("The policy does not observe its position (root_feedback is 0), an odometer has no effect")
         self.net = OdometerNet(ck["hidden"]).to(device)
@@ -138,19 +147,24 @@ class Odometer:
     def update(self, o, f):
         """Take one (noisy) observation at the reference frames f; the observation with the estimated offset."""
         ref_R = self.motion.root_R[f]
-        measured, gyro, points = measured_rotation(o, ref_R), o[:, 2 * NUM_J:2 * NUM_J + 3], self.legs(o[:, :NUM_J])
+        measured, gyro, points = measured_rotation(o, ref_R), o[:, 2 * NUM_J : 2 * NUM_J + 3], self.legs(o[:, :NUM_J])
         R = torch.where(self.fresh[:, None, None], measured, filter_rotation(self.R[:, -1], self.gyro, gyro, measured))
         x = frame_features(o, points)
-        push = lambda h, new: torch.where(self.fresh.view(-1, *[1] * new.dim()), new.unsqueeze(1).expand_as(h),  # noqa: E731
-                                          torch.cat((h[:, 1:], new.unsqueeze(1)), 1))
+        push = (
+            lambda h, new: torch.where(
+                self.fresh.view(-1, *[1] * new.dim()),
+                new.unsqueeze(1).expand_as(h),  # noqa: E731
+                torch.cat((h[:, 1:], new.unsqueeze(1)), 1),
+            )
+        )
         self.frames, self.R, self.points = push(self.frames, x), push(self.R, R), push(self.points, points)
         self.gyro = gyro.clone()
-        self.p += torch.where(self.fresh[:, None], 0., self.net(self.frames, self.R, self.points)[:, :2])
+        self.p += torch.where(self.fresh[:, None], 0.0, self.net(self.frames, self.R, self.points)[:, :2])
         self.fresh[:] = False
         return with_offset(o, self.motion.root_p[f][:, :2] - self.p, R)
 
 
 def with_offset(o, e, R):
     """Observation whose last three entries are the horizontal offset e (n, 2), limited and in the pelvis frame (mdp.obs)."""
-    e = e * (ROOT_FEEDBACK / torch.sqrt((e**2).sum(-1, keepdim=True) + 1e-8)).clamp(max=1.)
+    e = e * (ROOT_FEEDBACK / torch.sqrt((e**2).sum(-1, keepdim=True) + 1e-8)).clamp(max=1.0)
     return torch.cat((o[:, :-3], (R[:, :2, :] * e.unsqueeze(-1)).sum(-2)), -1)

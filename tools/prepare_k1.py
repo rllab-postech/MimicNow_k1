@@ -23,6 +23,7 @@ vertically so that its feet rest on the floor, following a slow drift of the flo
 Velocities are central differences of the positions (one-sided at the ends), as for BONES-SEED; the velocities stored
 in the .npz are used as a check only.
 """
+
 import argparse
 import hashlib
 import json
@@ -72,48 +73,74 @@ def write_description(source, out):
 def write_collision_pairs(xml, out):
     """Pairs of collidable bodies, except joint-connected ones (bodies without a joint count as their parent link)."""
     import mujoco
+
     m = mujoco.MjModel.from_xml_path(str(xml))
     link = lambda b: int(m.body_weldid[b])  # noqa: E731
     bodies = sorted({int(m.geom_bodyid[g]) for g in range(m.ngeom) if m.geom_contype[g] or m.geom_conaffinity[g]})
     pairs = []
     for i, a in enumerate(bodies):
-        for b in bodies[i + 1:]:
+        for b in bodies[i + 1 :]:
             la, lb = link(a), link(b)
             if la == lb or link(m.body_parentid[la]) == lb or link(m.body_parentid[lb]) == la:
                 continue
             pairs.append([m.body(a).name, m.body(b).name])
-    out.write_text(json.dumps({"description": "Body pairs of the K1 Rev.3 the simulator lets collide", "pairs": pairs}, indent=1) + "\n")
+    out.write_text(
+        json.dumps({"description": "Body pairs of the K1 Rev.3 the simulator lets collide", "pairs": pairs}, indent=1)
+        + "\n"
+    )
     return len(pairs)
 
 
 def write_usd(xml, out):
     from isaaclab.sim.converters import MjcfConverter, MjcfConverterCfg
+
     if out.exists():
         shutil.rmtree(out)
-    converter = MjcfConverter(MjcfConverterCfg(asset_path=str(xml), usd_dir=str(out), self_collision=True,
-                                               force_usd_conversion=True, robot_type="Humanoid"))
+    converter = MjcfConverter(
+        MjcfConverterCfg(
+            asset_path=str(xml), usd_dir=str(out), self_collision=True, force_usd_conversion=True, robot_type="Humanoid"
+        )
+    )
     return converter.usd_path
 
 
 def quat_mul(a, b):
     aw, ax, ay, az = np.moveaxis(a, -1, 0)
     bw, bx, by, bz = np.moveaxis(b, -1, 0)
-    return np.stack((aw * bw - ax * bx - ay * by - az * bz, aw * bx + ax * bw + ay * bz - az * by,
-                     aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw), -1)
+    return np.stack(
+        (
+            aw * bw - ax * bx - ay * by - az * bz,
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw,
+        ),
+        -1,
+    )
 
 
 def quat_to_mat(q):
     w, x, y, z = np.moveaxis(q, -1, 0)
-    return np.stack((1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
-                     2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
-                     2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)), -1)
+    return np.stack(
+        (
+            1 - 2 * (y * y + z * z),
+            2 * (x * y - w * z),
+            2 * (x * z + w * y),
+            2 * (x * y + w * z),
+            1 - 2 * (x * x + z * z),
+            2 * (y * z - w * x),
+            2 * (x * z - w * y),
+            2 * (y * z + w * x),
+            1 - 2 * (x * x + y * y),
+        ),
+        -1,
+    )
 
 
 def angular_velocity(q):
     """World angular velocity of a unit quaternion track, by central differences of the rotation."""
     lo, hi = np.maximum(np.arange(len(q)) - 1, 0), np.minimum(np.arange(len(q)) + 1, len(q) - 1)
-    d = quat_mul(q[hi], q[lo] * np.array([1., -1., -1., -1.]))
-    d = d * np.where(d[:, :1] < 0, -1., 1.)
+    d = quat_mul(q[hi], q[lo] * np.array([1.0, -1.0, -1.0, -1.0]))
+    d = d * np.where(d[:, :1] < 0, -1.0, 1.0)
     s = np.linalg.norm(d[:, 1:], axis=1, keepdims=True)
     angle = 2 * np.arctan2(s, d[:, :1])
     return d[:, 1:] / np.maximum(s, 1e-12) * angle * (FPS / (hi - lo))[:, None]
@@ -128,17 +155,22 @@ def resample(p, quat, q, fps):
     u = (t - i)[:, None]
     a, b = quat[i], quat[i + 1]
     dot = (a * b).sum(1, keepdims=True)
-    b, dot = np.where(dot < 0, -b, b), np.abs(dot).clip(max=1.)
+    b, dot = np.where(dot < 0, -b, b), np.abs(dot).clip(max=1.0)
     angle = np.arccos(dot)
     near = angle < 1e-6
-    s = np.where(near, 1., np.sin(angle))
+    s = np.where(near, 1.0, np.sin(angle))
     rot = np.where(near, 1 - u, np.sin((1 - u) * angle) / s) * a + np.where(near, u, np.sin(u * angle) / s) * b
-    return p[i] * (1 - u) + p[i + 1] * u, rot / np.linalg.norm(rot, axis=1, keepdims=True), q[i] * (1 - u) + q[i + 1] * u
+    return (
+        p[i] * (1 - u) + p[i + 1] * u,
+        rot / np.linalg.norm(rot, axis=1, keepdims=True),
+        q[i] * (1 - u) + q[i + 1] * u,
+    )
 
 
 def foot_heights(p, quat, q, joint_names, xml):
     """Lowest point of the two feet's collision geometry in every frame [m]."""
     import mujoco
+
     m = mujoco.MjModel.from_xml_path(str(xml))
     d = mujoco.MjData(m)
     adr = [m.jnt_qposadr[m.joint(n).id] for n in joint_names]
@@ -146,7 +178,7 @@ def foot_heights(p, quat, q, joint_names, xml):
     for g in range(m.ngeom):
         if m.body(m.geom_bodyid[g]).name.endswith("ankle_roll_link") and m.geom_contype[g]:
             k = m.geom_dataid[g]
-            feet.append((g, m.mesh_vert[m.mesh_vertadr[k]:m.mesh_vertadr[k] + m.mesh_vertnum[k]]))
+            feet.append((g, m.mesh_vert[m.mesh_vertadr[k] : m.mesh_vertadr[k] + m.mesh_vertnum[k]]))
     out = np.empty(len(p))
     for t in range(len(p)):
         d.qpos[:3], d.qpos[3:7], d.qpos[adr] = p[t], quat[t], q[t]
@@ -158,6 +190,7 @@ def foot_heights(p, quat, q, joint_names, xml):
 def smooth_track(x, cutoff):
     """Zero-phase low-pass (Butterworth, 2nd order, both ways) of a 50 Hz track."""
     from scipy.signal import butter, filtfilt
+
     return filtfilt(*butter(2, cutoff / (FPS / 2)), x, axis=0) if len(x) > 12 else x
 
 
@@ -165,6 +198,7 @@ def floor_height(height, flight=0.8):
     """Floor under the feet: their lowest point within ``flight`` seconds, smoothed. Extraction from video lets the floor drift by
     many cm; a hop is over within this time and stays a hop, a longer gap below the feet is drift."""
     from scipy.ndimage import gaussian_filter1d, minimum_filter1d
+
     size = min(int(flight * FPS), len(height)) | 1
     return gaussian_filter1d(minimum_filter1d(height, size, mode="nearest"), 0.2 * FPS, mode="nearest")
 
@@ -176,6 +210,7 @@ def hop_motion(p, quat, q, joint_names, xml, height, hops, scale, crouch=0.03):
     K1's knee speed, 11.5 rad/s). Between hops the root dips with the landing and take-off speeds matched, from ``crouch`` below
     standing; the feet keep their ground poses and the leg joints are solved for them."""
     import mujoco
+
     m = mujoco.MjModel.from_xml_path(str(xml))
     d = mujoco.MjData(m)
     adr = [m.jnt_qposadr[m.joint(n).id] for n in joint_names]
@@ -191,7 +226,7 @@ def hop_motion(p, quat, q, joint_names, xml, height, hops, scale, crouch=0.03):
         inside[k] = True
 
     lead = 0.4
-    for i, (c, h, air) in enumerate(times):
+    for i, (c, _, air) in enumerate(times):
         up, down, v = c - air / 2, c + air / 2, 9.81 * air / 2
         k = (t > up) & (t < down)
         lift[k] = root[k] = v * (t[k] - up) - 9.81 / 2 * (t[k] - up) ** 2
@@ -199,17 +234,26 @@ def hop_motion(p, quat, q, joint_names, xml, height, hops, scale, crouch=0.03):
         before = times[i - 1][0] + times[i - 1][2] / 2 if i else -np.inf
         after = times[i + 1][0] - times[i + 1][2] / 2 if i + 1 < len(times) else np.inf
         if up - before > 2 * lead:
-            ground(up - lead, 0., up, v)
+            ground(up - lead, 0.0, up, v)
         else:
             ground(before, -9.81 * times[i - 1][2] / 2, up, v)
         if after - down > 2 * lead:
-            ground(down, -v, down + lead, 0.)
+            ground(down, -v, down + lead, 0.0)
     from scipy.ndimage import gaussian_filter1d
+
     blend = np.clip(gaussian_filter1d(inside.astype(float), 0.12 * FPS), 0, 1)
     root -= crouch * blend
-    feet = [(m.body(f"{s}_ankle_roll_link").id, [m.joint(f"{s}_{j}_joint").id for j in ("hip_pitch", "hip_roll", "hip_yaw", "knee", "ankle_pitch",
-             "ankle_roll")]) for s in ("left", "right")]
-    p, q, worst = p.copy(), q.copy(), 0.
+    feet = [
+        (
+            m.body(f"{s}_ankle_roll_link").id,
+            [
+                m.joint(f"{s}_{j}_joint").id
+                for j in ("hip_pitch", "hip_roll", "hip_yaw", "knee", "ankle_pitch", "ankle_roll")
+            ],
+        )
+        for s in ("left", "right")
+    ]
+    p, q, worst = p.copy(), q.copy(), 0.0
     jacp, jacr = np.zeros((3, m.nv)), np.zeros((3, m.nv))
     for i in np.flatnonzero(blend > 1e-3):
         d.qpos[:3], d.qpos[3:7], d.qpos[adr] = p[i], quat[i], q[i]
@@ -221,10 +265,12 @@ def hop_motion(p, quat, q, joint_names, xml, height, hops, scale, crouch=0.03):
         for _ in range(30):
             mujoco.mj_kinematics(m, d)
             mujoco.mj_comPos(m, d)
-            error = 0.
+            error = 0.0
             for (b, joints), (x, R) in zip(feet, goal):
                 E = R @ d.xmat[b].reshape(3, 3).T
-                e = np.r_[x - d.xpos[b], 0.3 * 0.5 * np.array([E[2, 1] - E[1, 2], E[0, 2] - E[2, 0], E[1, 0] - E[0, 1]])]
+                e = np.r_[
+                    x - d.xpos[b], 0.3 * 0.5 * np.array([E[2, 1] - E[1, 2], E[0, 2] - E[2, 0], E[1, 0] - E[0, 1]])
+                ]
                 mujoco.mj_jacBody(m, d, jacp, jacr, b)
                 dofs = m.jnt_dofadr[joints]
                 A = np.vstack((jacp[:, dofs], 0.3 * jacr[:, dofs]))
@@ -239,7 +285,7 @@ def hop_motion(p, quat, q, joint_names, xml, height, hops, scale, crouch=0.03):
     return p, q, lift, worst
 
 
-def load_csv(path, joint_names, fps, ground, xml, limits, cutoff=0., lift=None, hop_scale=0.7, flight=0.8):
+def load_csv(path, joint_names, fps, ground, xml, limits, cutoff=0.0, lift=None, hop_scale=0.7, flight=0.8):
     x = np.loadtxt(path, delimiter=",", ndmin=2)
     if x.shape[1] != 7 + len(joint_names) or not np.isfinite(x).all():
         raise ValueError(f"{path}: expected {7 + len(joint_names)} finite columns, got {x.shape[1]}")
@@ -248,7 +294,7 @@ def load_csv(path, joint_names, fps, ground, xml, limits, cutoff=0., lift=None, 
         raise ValueError(f"{path}: columns 4-7 are not unit quaternions")
     p, quat, q = resample(x[:, :3], (x[:, 3:7] / norm)[:, [3, 0, 1, 2]], x[:, 7:], fps)
     if cutoff:
-        quat = quat * np.cumprod(np.where(np.r_[1., (quat[1:] * quat[:-1]).sum(1)] < 0, -1., 1.))[:, None]
+        quat = quat * np.cumprod(np.where(np.r_[1.0, (quat[1:] * quat[:-1]).sum(1)] < 0, -1.0, 1.0))[:, None]
         p, quat, q = smooth_track(p, cutoff), smooth_track(quat, cutoff), smooth_track(q, cutoff)
         quat = quat / np.linalg.norm(quat, axis=1, keepdims=True)
     outside = np.maximum(limits[0] - q, q - limits[1]).max()
@@ -262,20 +308,30 @@ def load_csv(path, joint_names, fps, ground, xml, limits, cutoff=0., lift=None, 
             hops = np.load(lift)["hops"]
             p, q, up, error = hop_motion(p, quat, q, joint_names, xml, height, hops, hop_scale)
             height = foot_heights(p, quat, q, joint_names, xml)
-            print(f"{path.stem}: {len(hops)} hops of up to {100 * up.max():.1f} cm; leg solution within {1e3 * error:.1f} mm")
+            print(
+                f"{path.stem}: {len(hops)} hops of up to {100 * up.max():.1f} cm; leg solution within {1e3 * error:.1f} mm"
+            )
         print(f"{path.stem}: moved vertically by {-100 * shift.max():+.1f} to {-100 * shift.min():+.1f} cm")
     v, qd, w = np.gradient(p, 1 / FPS, axis=0), np.gradient(q, 1 / FPS, axis=0), angular_velocity(quat)
-    print(f"{path.stem}: {len(x)} frames at {fps:g} fps -> {len(p)} at {FPS}; feet from {100 * height.min():.1f} to "
-          f"{100 * height.max():.1f} cm above the floor (median {100 * np.median(height):.1f}); joints up to "
-          f"{max(outside, 0.):.3f} rad outside their limits (clipped); peak joint speed {np.abs(qd).max():.1f} rad/s")
+    print(
+        f"{path.stem}: {len(x)} frames at {fps:g} fps -> {len(p)} at {FPS}; feet from {100 * height.min():.1f} to "
+        f"{100 * height.max():.1f} cm above the floor (median {100 * np.median(height):.1f}); joints up to "
+        f"{max(outside, 0.0):.3f} rad outside their limits (clipped); peak joint speed {np.abs(qd).max():.1f} rad/s"
+    )
     return np.concatenate((p, quat_to_mat(quat), v, w, q, qd), 1).astype(np.float32), len(x)
 
 
 def load_motion(path, joint_names):
     z = np.load(path, allow_pickle=False)
     if int(z["fps"][0]) != FPS:
-        raise ValueError(f"{path}: {z['fps'][0]} fps, need {FPS} (cyclo_lab scripts/tools/motion/csv_to_npz.py --output_fps 50)")
-    names, bodies, order = [str(n) for n in z["joint_names"]], [str(n) for n in z["body_names"]], str(z["quaternion_order"])
+        raise ValueError(
+            f"{path}: {z['fps'][0]} fps, need {FPS} (cyclo_lab scripts/tools/motion/csv_to_npz.py --output_fps 50)"
+        )
+    names, bodies, order = (
+        [str(n) for n in z["joint_names"]],
+        [str(n) for n in z["body_names"]],
+        str(z["quaternion_order"]),
+    )
     if sorted(names) != sorted(joint_names):
         raise ValueError(f"{path}: joints differ from the K1's: {sorted(set(names) ^ set(joint_names))}")
     if order not in ("wxyz", "xyzw"):
@@ -288,8 +344,11 @@ def load_motion(path, joint_names):
         quat = quat[:, [3, 0, 1, 2]]
     quat = quat / np.linalg.norm(quat, axis=1, keepdims=True)
     v, qd, w = np.gradient(p, 1 / FPS, axis=0), np.gradient(q, 1 / FPS, axis=0), angular_velocity(quat)
-    stored = {"root v": (v, z["body_lin_vel_w"][:, pelvis]), "root w": (w, z["body_ang_vel_w"][:, pelvis]),
-              "joint v": (qd, z["joint_vel"][:, [names.index(n) for n in joint_names]])}
+    stored = {
+        "root v": (v, z["body_lin_vel_w"][:, pelvis]),
+        "root w": (w, z["body_ang_vel_w"][:, pelvis]),
+        "joint v": (qd, z["joint_vel"][:, [names.index(n) for n in joint_names]]),
+    }
     report = {k: float(np.sqrt(np.mean((a - b) ** 2))) for k, (a, b) in stored.items()}
     states = np.concatenate((p, quat_to_mat(quat), v, w, q, qd), 1).astype(np.float32)
     if not np.isfinite(states).all():
@@ -302,10 +361,14 @@ def check_kinematics(states, body_tracks):
     import torch
     from mimicnow.kinematics import RobotKinematics
     from mimicnow.robot import NUM_JOINTS, TRACKED_BODIES
+
     s = torch.from_numpy(states)
     J = NUM_JOINTS
-    P = RobotKinematics("cpu").forward(s[:, :3], s[:, 3:12].reshape(-1, 3, 3), s[:, 12:15], s[:, 15:18],
-                                       s[:, 18:18 + J], s[:, 18 + J:])[0].numpy()
+    P = (
+        RobotKinematics("cpu")
+        .forward(s[:, :3], s[:, 3:12].reshape(-1, 3, 3), s[:, 12:15], s[:, 15:18], s[:, 18 : 18 + J], s[:, 18 + J :])[0]
+        .numpy()
+    )
     reference = np.stack([body_tracks[b] for b in TRACKED_BODIES], 1)
     return float(np.linalg.norm(P - reference, axis=-1).max())
 
@@ -314,22 +377,33 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ai-sapiens", help="Checkout of ROBOTIS-GIT/ai_sapiens (omit to keep the prepared assets)")
     p.add_argument("--motions", nargs="+", required=True)
-    p.add_argument("--csv-fps", type=float, default=30., help="Frame rate of the .csv motions (printed by UMR)")
+    p.add_argument("--csv-fps", type=float, default=30.0, help="Frame rate of the .csv motions (printed by UMR)")
     p.add_argument("--ground", action="store_true", help="Put the feet of the .csv motions on the floor")
-    p.add_argument("--smooth-hz", type=float, default=0., help="Low-pass the .csv motions at this frequency (0: off)")
-    p.add_argument("--flight", type=float, default=0.8, help="--ground: both feet are never off the floor for longer [s]; 0.3 for a dance without jumps")
+    p.add_argument("--smooth-hz", type=float, default=0.0, help="Low-pass the .csv motions at this frequency (0: off)")
+    p.add_argument(
+        "--flight",
+        type=float,
+        default=0.8,
+        help="--ground: both feet are never off the floor for longer [s]; 0.3 for a dance without jumps",
+    )
     p.add_argument("--lift", help="Hop heights of the (single) .csv motion, from tools/video/measure_jumps.py")
     p.add_argument("--hop-scale", type=float, default=0.7, help="Share of the measured hop height to ask of the robot")
-    p.add_argument("--split", type=float, default=0., help="Cut the motions into clips of this many seconds, for training")
+    p.add_argument(
+        "--split", type=float, default=0.0, help="Cut the motions into clips of this many seconds, for training"
+    )
     p.add_argument("--store", default=str(ROOT / "data/k1_motions/store"))
     p.add_argument("--taxonomy", default=str(ROOT / "configs/curricula/k1_categories.json"))
     args = p.parse_args()
     if os.environ.get("MIMICNOW_ROBOT") != "k1":
         p.error("Set MIMICNOW_ROBOT=k1")
     from mimicnow.robot import DATA_DIR, DESCRIPTION_DIR, JOINT_NAMES, MJCF_PATH, USD_PATH
+
     if args.ai_sapiens:
         write_description(Path(args.ai_sapiens).resolve(), Path(DESCRIPTION_DIR))
-        print("collidable body pairs:", write_collision_pairs(Path(MJCF_PATH), Path(DESCRIPTION_DIR) / "collision_pairs.json"))
+        print(
+            "collidable body pairs:",
+            write_collision_pairs(Path(MJCF_PATH), Path(DESCRIPTION_DIR) / "collision_pairs.json"),
+        )
         usd = write_usd(Path(MJCF_PATH), Path(DATA_DIR) / "k1_usd")
         if Path(usd).resolve() != Path(USD_PATH).resolve():
             raise RuntimeError(f"USD written to {usd}, expected {USD_PATH}")
@@ -339,29 +413,61 @@ def main():
     for path in map(Path, args.motions):
         if path.suffix == ".csv":
             from mimicnow.kinematics import RobotKinematics
+
             kin = RobotKinematics("cpu")
             limits = kin.q_lo.double().numpy(), kin.q_hi.double().numpy()
-            states, source_frames = load_csv(path, JOINT_NAMES, args.csv_fps, args.ground, MJCF_PATH, limits, args.smooth_hz, args.lift, args.hop_scale, args.flight)
+            states, source_frames = load_csv(
+                path,
+                JOINT_NAMES,
+                args.csv_fps,
+                args.ground,
+                MJCF_PATH,
+                limits,
+                args.smooth_hz,
+                args.lift,
+                args.hop_scale,
+                args.flight,
+            )
         else:
             states, report, tracks = load_motion(path, JOINT_NAMES)
             source_frames, error = len(states), check_kinematics(states, tracks)
-            print(f"{path.stem}: {len(states)} frames; FK vs file {1e3 * error:.2f} mm (max); velocity RMS difference {report}")
+            print(
+                f"{path.stem}: {len(states)} frames; FK vs file {1e3 * error:.2f} mm (max); velocity RMS difference {report}"
+            )
             if error > 0.005:
                 raise ValueError(f"{path}: the K1 Rev.3 kinematics do not reproduce the file's body positions")
-        clips.append({"name": path.stem, "source": path.name, "source_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                      "source_frames": source_frames, "resampled_frames": len(states), "first_row": row,
-                      "last_row": row + len(states) - 1})
+        clips.append(
+            {
+                "name": path.stem,
+                "source": path.name,
+                "source_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "source_frames": source_frames,
+                "resampled_frames": len(states),
+                "first_row": row,
+                "last_row": row + len(states) - 1,
+            }
+        )
         parts.append(states)
         row += len(states)
-    if args.split:  # the parts only: they overlap by 2 s, so no moment is seen only next to a clip's end, where the goal stops
+    if (
+        args.split
+    ):  # the parts only: they overlap by 2 s, so no moment is seen only next to a clip's end, where the goal stops
         size, step, whole = round(args.split * FPS), round((args.split - 2) * FPS), list(zip(clips, parts))
         clips, parts, row = [], [], 0
         for clip, states in whole:
             starts = list(range(0, max(len(states) - 2 * FPS, 1), step))
             for k, s in enumerate(starts):
-                x = states[s:s + size] if k + 1 < len(starts) else states[s:]
-                clips.append(clip | {"name": f"{clip['name']}_{k:03d}", "resampled_frames": len(x), "first_row": row,
-                                     "last_row": row + len(x) - 1, "start_in_source": s / FPS})
+                x = states[s : s + size] if k + 1 < len(starts) else states[s:]
+                clips.append(
+                    clip
+                    | {
+                        "name": f"{clip['name']}_{k:03d}",
+                        "resampled_frames": len(x),
+                        "first_row": row,
+                        "last_row": row + len(x) - 1,
+                        "start_in_source": s / FPS,
+                    }
+                )
                 parts.append(x)
                 row += len(x)
     if len({c["name"] for c in clips}) != len(clips):
@@ -369,15 +475,23 @@ def main():
     store = Path(args.store)
     store.mkdir(parents=True, exist_ok=True)
     np.save(store / "states.npy", np.concatenate(parts))
-    library = {"robot": "k1", "num_frames": row, "states_sha256": hashlib.sha256((store / "states.npy").read_bytes()).hexdigest(),
-               "motions": clips}
+    library = {
+        "robot": "k1",
+        "num_frames": row,
+        "states_sha256": hashlib.sha256((store / "states.npy").read_bytes()).hexdigest(),
+        "motions": clips,
+    }
     (store / "library.json").write_text(json.dumps(library, indent=1) + "\n")
     names = [c["name"] for c in clips]
-    taxonomy = {"format": "bones_categories_v1", "motion_count": len(names),
-                "motion_names_sha256": hashlib.sha256(json.dumps(names, separators=(",", ":")).encode()).hexdigest(),
-                "groups": [{"id": 0, "package": "k1", "category": "motions"}],
-                "families": [{"id": i, "group_id": 0, "content_name": n} for i, n in enumerate(names)],
-                "clip_group_ids": [0] * len(names), "clip_family_ids": list(range(len(names)))}
+    taxonomy = {
+        "format": "bones_categories_v1",
+        "motion_count": len(names),
+        "motion_names_sha256": hashlib.sha256(json.dumps(names, separators=(",", ":")).encode()).hexdigest(),
+        "groups": [{"id": 0, "package": "k1", "category": "motions"}],
+        "families": [{"id": i, "group_id": 0, "content_name": n} for i, n in enumerate(names)],
+        "clip_group_ids": [0] * len(names),
+        "clip_family_ids": list(range(len(names))),
+    }
     Path(args.taxonomy).parent.mkdir(parents=True, exist_ok=True)
     Path(args.taxonomy).write_text(json.dumps(taxonomy, indent=2) + "\n")
     print(f"store: {len(names)} clips, {row} frames in {store}")

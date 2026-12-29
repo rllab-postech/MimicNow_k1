@@ -1,0 +1,44 @@
+# Changes to MimicNow
+
+Compared with [wangyenjen/MimicNow](https://github.com/wangyenjen/MimicNow) at commit 21462c9.
+
+**Robot selection** (`robot: g1 | k1` in the config). The robot's values moved from `mimicnow/robot.py` to `robot_g1.py`; `robot_k1.py` is new. Sizes that were fixed
+to 29 joints now follow the robot.
+
+**New training options**, off by default: `root_feedback`, `reward_root_pos_std`, `reward_linvel_std`, `reward_action_rate`.
+
+**GPUs without FP8** keep every layer in bf16 without a config change.
+
+**K1 model** (`data/k1_description`, `data/k1_usd`): from ROBOTIS-GIT/ai_sapiens; visual geometry, actuators and sensors removed, converted to USD.
+
+Modified files of the original:
+
+- `.gitignore`
+- `README.md`
+- `mimicnow/action_prior.py`
+- `mimicnow/body_positions.py`
+- `mimicnow/buffer.py`
+- `mimicnow/collector.py`
+- `mimicnow/compact_motion.py`
+- `mimicnow/config.py`
+- `mimicnow/env.py`
+- `mimicnow/fp8.py`
+- `mimicnow/kinematics.py`
+- `mimicnow/local_search.py`
+- `mimicnow/masked_reset.py`
+- `mimicnow/mdp.py`
+- `mimicnow/motion.py`
+- `mimicnow/networks.py`
+- `mimicnow/robot.py`
+- `mimicnow/runtime.py`
+- `mimicnow/self_collision.py`
+- `mimicnow/start_state.py`
+- `mimicnow/symmetry.py`
+- `mimicnow/train.py`
+- `mimicnow/world_learner.py`
+- `scripts/evaluate.py`
+- `tools/fit_body_gaps.py`
+- `tools/fit_leg_gap.py`
+- `tools/prepare_bones_seed.py`
+
+All other files that the original does not have are new.

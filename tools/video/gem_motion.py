@@ -5,6 +5,7 @@ GEM-X follows the ByteTrack ID with the largest summed area; among similar peopl
 and the gaps are interpolated. Here a person is followed from frame to frame by position (nearest box centre and size). The
 person is the one nearest to GEM_PERSON at the start of the clip or, without it, the tallest one over the clip.
 """
+
 import os
 import sys
 
@@ -34,16 +35,28 @@ def follow(raw, start):
 def given_track(count, bbox_enlarge):
     """The boxes of track_person.py (GEM_TRACK) on this segment's 30 Hz clock (its start: GEM_TRACK_START seconds)."""
     z = np.load(os.environ["GEM_TRACK"])
-    source = np.round((float(os.environ.get("GEM_TRACK_START", 0)) + np.arange(count) / 30) * float(z["fps"])).astype(int)
+    source = np.round((float(os.environ.get("GEM_TRACK_START", 0)) + np.arange(count) / 30) * float(z["fps"])).astype(
+        int
+    )
     boxes = z["boxes"][source.clip(max=len(z["boxes"]) - 1)]
     seen = np.isfinite(boxes[:, 0])
     t, valid = np.arange(count), np.flatnonzero(seen)
     boxes = np.stack([np.interp(t, valid, boxes[valid, c]) for c in range(4)], 1).astype(np.float32)
     print(f"person given by the track file: seen in {seen.mean():.1%} of the frames", flush=True)
     empty = [np.zeros((0, 4), np.float32)] * count
-    return tracks.TrackResult(t, boxes, tracks.square_crops(tracks.smooth_boxes(boxes), bbox_enlarge), np.zeros(count, np.int32), seen,
-                              (int(valid[0]), int(valid[-1])), empty, empty, empty, [np.zeros(0, np.float32)] * count,
-                              ["primary_track" if s else "primary_interpolated" for s in seen])
+    return tracks.TrackResult(
+        t,
+        boxes,
+        tracks.square_crops(tracks.smooth_boxes(boxes), bbox_enlarge),
+        np.zeros(count, np.int32),
+        seen,
+        (int(valid[0]), int(valid[-1])),
+        empty,
+        empty,
+        empty,
+        [np.zeros(0, np.float32)] * count,
+        ["primary_track" if s else "primary_interpolated" for s in seen],
+    )
 
 
 def detect_track(frames, detector, *, bbox_enlarge=1.2, tracker_options=None):
@@ -61,12 +74,21 @@ def detect_track(frames, detector, *, bbox_enlarge=1.2, tracker_options=None):
     t, valid = np.arange(len(boxes)), np.flatnonzero(seen)
     boxes = np.stack([np.interp(t, valid, boxes[valid, c]) for c in range(4)], 1).astype(np.float32)
     x = (boxes[:, 0] + boxes[:, 2]) / 2
-    print(f"person {k + 1} of {len(first)}: seen in {seen.mean():.1%} of the frames, x from {x.min():.0f} to {x.max():.0f}, "
-          f"height {np.median(boxes[:, 3] - boxes[:, 1]):.0f} px", flush=True)
+    print(
+        f"person {k + 1} of {len(first)}: seen in {seen.mean():.1%} of the frames, x from {x.min():.0f} to {x.max():.0f}, "
+        f"height {np.median(boxes[:, 3] - boxes[:, 1]):.0f} px",
+        flush=True,
+    )
     import dataclasses
-    return dataclasses.replace(result, boxes_xyxy=boxes, boxes_xys=tracks.square_crops(tracks.smooth_boxes(boxes), bbox_enlarge),
-                               observed_primary=seen, valid_span=(int(valid[0]), int(valid[-1])),
-                               selection_sources=["primary_track" if s else "primary_interpolated" for s in seen])
+
+    return dataclasses.replace(
+        result,
+        boxes_xyxy=boxes,
+        boxes_xys=tracks.square_crops(tracks.smooth_boxes(boxes), bbox_enlarge),
+        observed_primary=seen,
+        valid_span=(int(valid[0]), int(valid[-1])),
+        selection_sources=["primary_track" if s else "primary_interpolated" for s in seen],
+    )
 
 
 body_video.detect_track = detect_track

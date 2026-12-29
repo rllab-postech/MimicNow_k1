@@ -7,9 +7,9 @@ Every case runs in its own environments of one simulation, from the first frame 
 physics; "noise" adds the sensor noise of the training; "random" adds noise, friction 0.3-1.2, joint offsets of 0.01 rad and a
 shifted torso mass centre (all as in the training). Drift: horizontal distance of the pelvis to the reference until a failure.
 """
+
 import argparse
 import json
-import os
 from pathlib import Path
 import sys
 
@@ -25,33 +25,31 @@ def main():
     p.add_argument("--output", required=True)
     p.add_argument("--seed", type=int, default=1)
     from isaaclab.app import add_launcher_args
+
     add_launcher_args(p)
     args = p.parse_args()
     import torch
     from isaaclab.app import launch_simulation
+
     dev = "cuda:0"
-    ck = torch.load(args.checkpoint, map_location=dev, weights_only=False)
-    a, arch = ck["args"], ck["architecture"]
-    os.environ["MIMICNOW_ROBOT"], os.environ["MIMICNOW_ROOT_FEEDBACK"] = a["robot"], str(a["root_feedback"])
+    from mimicnow.checkpoint import build_policy, load_checkpoint
+
+    ck = load_checkpoint(args.checkpoint, dev)
     from mimicnow import start_state
     from mimicnow.env import TrackingSim, make_sim
     from mimicnow.kinematics import RobotKinematics
-    from mimicnow.mdp import GOAL_DIM, MAX_STEP_REWARD, MDP, NUM_J, OBS_DIM, XI_COM
+    from mimicnow.mdp import MAX_STEP_REWARD, MDP, XI_COM
     from mimicnow.motion import MotionLib
-    from mimicnow.networks import Policy
     from mimicnow.odometer import Odometer
     from mimicnow.robot import default_joint_pos_list
+
     torch.manual_seed(args.seed)
     torch.backends.cuda.matmul.allow_tf32 = False
     default_q = torch.tensor(default_joint_pos_list(), device=dev)
     kin = RobotKinematics(dev)
-    motion = MotionLib(args.motion_dir, kin, dev, reserve_gib=1.)
+    motion = MotionLib(args.motion_dir, kin, dev, reserve_gib=1.0)
     mdp = MDP(kin, motion, default_q)
-    K, Hh = a["goal_frames"], a["hist"]
-    pi = Policy(OBS_DIM, GOAL_DIM * K, hist=Hh, hidden=tuple(arch["policy_hidden"]), action_prior=arch["action_prior"],
-                action_prior_rho=arch["action_prior_rho"]).to(dev)
-    pi.load_state_dict(ck["pi"])
-    pi.eval()
+    pi, K, Hh = build_policy(ck, dev)
     count = {"clean": 4, "noise": 16, "random": 48}
     cases = [(s, k) for s in ["exact", "none", *args.odometer] for k in count]
     rows, N = {}, 0
@@ -59,13 +57,18 @@ def main():
         rows[c] = slice(N, N + count[c[1]])
         N += count[c[1]]
     where = lambda f: torch.cat([torch.full((count[c[1]],), bool(f(c)), device=dev) for c in cases])  # noqa: E731
-    noisy, rand, none = where(lambda c: c[1] != "clean"), where(lambda c: c[1] == "random"), where(lambda c: c[0] == "none")
+    noisy, rand, none = (
+        where(lambda c: c[1] != "clean"),
+        where(lambda c: c[1] == "random"),
+        where(lambda c: c[0] == "none"),
+    )
     source = {s: where(lambda c, s=s: c[0] == s) for s in args.odometer}
     sim_cfg = make_sim(dev)
     with launch_simulation(sim_cfg, {}), torch.no_grad():
         env = TrackingSim(sim_cfg, N, motion, mdp, eval_mode=True)
         # the ground's friction is the lowest of the range, since the simulator takes the larger one of a contact pair
         import warp as wp
+
         model = env.sim.backend_manager.get_model()
         wp.to_torch(model.shape_material_mu)[wp.to_torch(model.shape_body) < 0] = 0.3
         n = int(rand.sum())
@@ -79,7 +82,7 @@ def main():
         com = env.robot.data.body_com_pose_b.torch[:, env.torso_id, :3].clone()
         env.robot.set_coms_index(coms=(com + env.xi[:, XI_COM:]).unsqueeze(1), body_ids=[env.torso_id])
         env._apply_friction()
-        start_state.install(env, kin, a["start_gap"])
+        start_state.install(env, kin, ck["args"]["start_gap"])
         everyone = torch.arange(N, device=dev)
         env.done_eval[:] = env.failed_eval[:] = False
         env.reset(everyone, motion.clip_start[:1].expand(N).clone())
@@ -93,7 +96,7 @@ def main():
             o = mdp.obs(env.state(), env.a_prev, env.xi, env.f)
             o = torch.where(noisy[:, None], mdp.add_noise(o), o)
             x = o.clone()
-            x[none, -3:] = 0.
+            x[none, -3:] = 0.0
             before = env.state()[0][:, :2]
             for s, odo in odos.items():
                 x = torch.where(source[s][:, None], odo.update(o, env.f), x)
@@ -103,8 +106,8 @@ def main():
             out = env.step(pi(hist, motion.goal(env.f, K)))
             env.f.clamp_(max=int(motion.clip_end[0]) - 1)
             alive_log[t] = alive & ~out["term"]
-            ret += torch.where(alive, out["r"], 0.)
-            body += torch.where(alive, out["terms"]["e_body_pos"], 0.)
+            ret += torch.where(alive, out["r"], 0.0)
+            body += torch.where(alive, out["terms"]["e_body_pos"], 0.0)
             drift[t] = (env.state()[0][:, :2] - motion.root_p[env.f][:, :2]).norm(dim=-1)
     steps = alive_log.sum(0).clamp_min(1)
     failed = env.failed_eval
@@ -113,13 +116,31 @@ def main():
     peak, off_end = (drift * alive_log).amax(0), off.gather(0, last[None])[0]
     result = []
     for c, r in rows.items():
-        result.append({"position": c[0], "physics": c[1], "runs": count[c[1]], "failed": int(failed[r].sum()),
-                       "norm_return": float((ret[r] / (T * MAX_STEP_REWARD)).mean()), "body_rmse_cm": float(100 * (body[r] / steps[r]).sqrt().mean()),
-                       "drift_mean_cm": float(100 * mean[r].mean()), "drift_end_cm": float(100 * end[r].mean()),
-                       "drift_end_worst_cm": float(100 * end[r].max()), "drift_max_cm": float(100 * peak[r].mean()),
-                       "drift_max_worst_cm": float(100 * peak[r].max()), "estimate_error_end_cm": float(100 * off_end[r].mean())})
-        print(f"{Path(c[0]).stem:12s} {c[1]:7s}" + " ".join(f"{k} {v:.3f}" if k == "norm_return" else f"{k} {v:.1f}" for k, v in result[-1].items()
-                                                      if not isinstance(v, str)), flush=True)
+        result.append(
+            {
+                "position": c[0],
+                "physics": c[1],
+                "runs": count[c[1]],
+                "failed": int(failed[r].sum()),
+                "norm_return": float((ret[r] / (T * MAX_STEP_REWARD)).mean()),
+                "body_rmse_cm": float(100 * (body[r] / steps[r]).sqrt().mean()),
+                "drift_mean_cm": float(100 * mean[r].mean()),
+                "drift_end_cm": float(100 * end[r].mean()),
+                "drift_end_worst_cm": float(100 * end[r].max()),
+                "drift_max_cm": float(100 * peak[r].mean()),
+                "drift_max_worst_cm": float(100 * peak[r].max()),
+                "estimate_error_end_cm": float(100 * off_end[r].mean()),
+            }
+        )
+        print(
+            f"{Path(c[0]).stem:12s} {c[1]:7s}"
+            + " ".join(
+                f"{k} {v:.3f}" if k == "norm_return" else f"{k} {v:.1f}"
+                for k, v in result[-1].items()
+                if not isinstance(v, str)
+            ),
+            flush=True,
+        )
     Path(args.output).write_text(json.dumps(result, indent=1) + "\n")
 
 

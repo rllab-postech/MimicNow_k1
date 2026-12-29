@@ -11,3 +11,4 @@ data/bones_seed/
 data/k1_motions/
 !checkpoints/*.pt
 configs/curricula/*.json
+third_party/
