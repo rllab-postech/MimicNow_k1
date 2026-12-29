@@ -1,5 +1,8 @@
 # MimicNow: Full-Coverage, Large-Scale Motion Tracking in Minutes via World-Model Curricula
 
+> **Fork with ROBOTIS AI Sapiens K1 support**: training on K1 motions and on motions from a video, see [K1.md](K1.md).
+> The rest of this page is the original README.
+
 [Project page](https://mimicnow.github.io) · [Paper](https://arxiv.org/abs/2612.39768)
 
 One motion-tracking policy for all 129,514 BONES-SEED clips on a 29-DoF Unitree G1, trained in 15 minutes on one
