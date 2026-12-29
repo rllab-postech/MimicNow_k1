@@ -125,7 +125,7 @@ def test(folder, motion_file, args):
     current = np.array([d.qpos[qadr] for d in datas])  # targets the motors follow
     peak_torque, peak_speed, saturated = np.zeros((N, J)), np.zeros((N, J)), np.zeros((N, J))
     hard, quick = np.zeros((N, J)), np.zeros((N, J))  # steps above 90% of the torque and of the speed limit
-    raw_peak, jump = np.zeros(N), np.zeros(N)
+    raw_peak, jump, jump_at = np.zeros(N), np.zeros(N), np.zeros((N, 2), int)
     fell, stopped = np.full(N, -1), np.full(N, -1)
     T = len(ref) - 1
     joint_error, height_error, track = np.zeros((N, T)), np.zeros((N, T)), []
@@ -175,7 +175,10 @@ def test(folder, motion_file, args):
             step_size = np.abs(target - (q if previous is None else previous))
             fault = (np.abs(target) > POSITION_LIMIT).any(1) | ((np.abs(action) >= RAW_ACTION_LIMIT) & (step_size >= ACTION_JUMP)).any(1)
             stopped = np.where((stopped < 0) & fault & (fell < 0), t, stopped)
-            raw_peak, jump = np.maximum(raw_peak, np.abs(action).max(1) * (fell < 0)), np.maximum(jump, step_size.max(1) * (fell < 0))
+            raw_peak = np.maximum(raw_peak, np.abs(action).max(1) * (fell < 0))
+            larger = (step_size.max(1) > jump) & (fell < 0)
+            jump_at[larger] = np.stack((np.full(N, t), step_size.argmax(1)), 1)[larger]
+            jump = np.where(larger, step_size.max(1), jump)
             previous = target.copy()
             for i in range(N):  # whole ticks of delay; the rest within the tick
                 waiting[i].append(target[i])
@@ -224,8 +227,9 @@ def test(folder, motion_file, args):
         print(
             f"undisturbed: torque up to {use[a]:.0%} of the limit ({joints[a]}), at the limit for {busy[c]:.1%} of the time ({joints[c]}); speed up to {fast[b]:.0%} ({joints[b]})"
         )
+        w = np.flatnonzero(calm)[jump[calm].argmax()]
         print(
-            f"             network output up to {raw_peak[calm].max():.1f} (the robot stops at {RAW_ACTION_LIMIT:.0f} with a jump of 90 deg; largest jump {np.degrees(jump[calm].max()):.0f} deg)"
+            f"             network output up to {raw_peak[calm].max():.1f} (the robot stops at {RAW_ACTION_LIMIT:.0f} with a jump of 90 deg; largest jump {np.degrees(jump[w]):.0f} deg: {joints[jump_at[w, 1]]} at {jump_at[w, 0] / 50:.2f} s, {names[w]})"
         )
         for what, count in (("SPEED", quick), ("torque", hard)):
             seconds = count[calm].max(0) * 0.002

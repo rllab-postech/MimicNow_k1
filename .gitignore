@@ -13,3 +13,7 @@ data/k1_motions/
 configs/curricula/*.json
 third_party/
 configs/k1_*.yaml
+# private archives of motions from videos
+ARCHIVE_ko.md
+SHA256SUMS
+*.tar.gz

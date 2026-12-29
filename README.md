@@ -96,8 +96,9 @@ One training run each on an RTX A6000, evaluated in simulation over the whole mo
 | Gymnastics from a video (4 min 41 s) | 45 min | 0.961 | 3.3 cm |
 | Group dance from a video (3 min 2 s) | 45 min | 0.950 | 3.8 cm |
 
-The two motions from videos were trained with `--know-position`. Without it, as for the real robot, earlier policies scored 0.901 (gymnastics) and 0.882 (group dance,
-from a less clean motion): they complete the motion too, but drift away from their place.
+The two motions from videos were trained with `--know-position`. Without it and with the speed limit, as for the real robot, they score 0.929 (gymnastics) and 0.888 (group
+dance): they complete the motion too, but drift away from their place, by up to about 1 m. Neither is ready for the robot: arms touch the body in both, and the group
+dance falls in some of the MuJoCo tests. The two short dances pass everything and their arms never touch the body.
 
 **Compared with BlinkMimic**, one of the methods that ROBOTIS ships for the K1 in [cyclo_lab](https://github.com/ROBOTIS-GIT/cyclo_lab) (commit fa320af), after the same 30 minutes on the
 same GPU and scored by one script:
