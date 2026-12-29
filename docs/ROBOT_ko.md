@@ -6,6 +6,8 @@
 > 비상정지를 맡은 사람을 따로 두세요. ROBOTIS의 [Sim2Real 문서](https://docs.robotis.com/docs/systems/aisapiens/development_guide/sim2real/)와
 > [조작 가이드](https://docs.robotis.com/docs/systems/aisapiens/quick_start_guide/operation_guide/)를 먼저 읽으세요. 두 문서가 이 글보다 우선합니다.
 
+**dance1·dance2만 올려보려면** 학습이나 내보내기 없이 바로 [3-1. 미리 만든 춤 묶음](#3-1-미리-만든-춤-묶음)부터 하면 됩니다.
+
 ## 1. 로봇용으로 학습하기
 
 기본 정책은 자기 위치를 입력으로 받는데, 로봇에는 그 값이 없습니다. `--robot`은 로봇에 있는 센서(관절, IMU)만 쓰는 정책을 학습합니다.
@@ -64,6 +66,23 @@ python3 install.py /data/ai_sapiens
 cd ~/ros2_ws && colcon build --symlink-install --packages-select ai_sapiens_sim2real --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 ```
 
+### 3-1. 미리 만든 춤 묶음
+
+dance1·dance2는 바로 설치할 수 있게 묶어 [Releases](https://github.com/rllab-postech/MimicNow_k1/releases)에 올려 두었습니다. 인터넷이 되는 K1에서 받아 설치한 뒤, 위와 똑같이 다시 빌드합니다.
+
+```bash
+curl -LO https://github.com/rllab-postech/MimicNow_k1/releases/download/k1-robot-dance-v0.1/k1_robot_dance.tar.gz
+tar xzf k1_robot_dance.tar.gz
+python3 k1_robot_dance/install.py /data/ai_sapiens rllab_dance
+```
+
+| | 묶음 v0.1 | 저장소의 새 정책 (`k1.py export dance`) |
+|---|---|---|
+| dance1 몸 위치 오차 | 2.4 cm | 2.0 cm |
+| dance1 무릎 속도 (모터 한계 대비) | 85% | 약 100% |
+
+**처음 시험할 때는 v0.1이나 dance2가 더 안전합니다.** 둘은 이름과 번호가 같아서 함께 설치되지 않고, 나중에 설치한 것이 앞의 것을 대신합니다.
+
 ## 4. 움직이지 않고 확인하기
 
 먼저 ROBOTIS의 MuJoCo 환경에서 조종기까지 포함해 연습하세요 (`./run_k1_tmux.sh --sim --keyboard`). 로봇에서는 명령을 내보내지 않는 상태로 켜 봅니다.
@@ -74,18 +93,32 @@ ros2 launch ai_sapiens_sim2real ai_sapiens_sim2real.launch.py robot:=k1 command_
 
 오류 없이 `Damping` 상태로 시작하고, 조종기로 고른 동작 이름이 로그에 나오는지 확인합니다. 파일이 빠졌거나 크기가 맞지 않으면 여기서 멈춥니다.
 
+### 조종기에서 동작 고르기 (RadioMaster Pocket)
+
+번호는 `install.py`가 마지막에 보여준 `Mode` 번호입니다. 다른 동작을 설치하지 않았다면 dance1이 06, dance2가 07입니다.
+
+1. MDL 옆 휠을 누르고, `EDIT`가 깜박일 때 돌려 번호를 고른 뒤 다시 누릅니다.
+2. 스위치로 상태를 바꿉니다.
+
+| SC | SB | 상태 |
+|---|---|---|
+| 위 | | `Damping` |
+| 가운데 | | `ReadyPose` |
+| 아래 | 위 | `Velocity` (걷기, 혼자 서 있기) |
+| 아래 | 아래 | 고른 동작 시작 |
+
+동작을 멈추려면 SB를 맨 위로 올립니다. 화면의 동작 이름은 조종기 안에 저장된 목록이라 새 번호의 이름은 비어 있거나 다를 수 있습니다. 로봇이 보는 것은 번호이니,
+**로봇 프로그램의 로그에 나온 이름으로 확인하세요.** 다른 조종기의 버튼은 `ai_sapiens_sim2real/config/teleop/`에 있습니다.
+
 ## 5. 갠트리에서 시험하기
 
 1. 갠트리에 매단 채 시작하고, 비상정지가 되는지 먼저 확인합니다.
-2. `Damping` → `ReadyPose` → 두 발을 바닥에 → `Velocity` 순서로 K1이 혼자 서게 합니다. `ReadyPose`는 자세만 잡을 뿐 균형을 잡지 않습니다.
+2. [조종기](#조종기에서-동작-고르기-radiomaster-pocket)로 `Damping` → `ReadyPose` → 두 발을 바닥에 → `Velocity` 순서로 K1이 혼자 서게 합니다. `ReadyPose`는 자세만 잡을 뿐 균형을 잡지 않습니다.
 3. 짧고 느린 동작부터, 갠트리를 연결한 채 끝까지 실행합니다.
 4. 소리, 떨림, 모터 온도를 봅니다. 멈추려면 `Velocity`로 돌리고, 위험하면 비상정지를 쓰세요. `Damping`은 힘이 빠져 주저앉을 수 있습니다.
 5. 여러 번 안정적으로 끝난 뒤에만 갠트리를 풉니다.
 
 동작이 끝나면 로봇은 걷기 정책(`Velocity`)으로 넘어갑니다. 마지막 자세가 서 있는 자세와 많이 다르면 이때 흔들릴 수 있습니다.
-
-바로 쓸 수 있게 묶은 dance1·dance2 파일은 [Releases](https://github.com/rllab-postech/MimicNow_k1/releases)에 있습니다. v0.1은 이전 정책이라 조금 덜 정확하지만,
-dance1에서 무릎이 모터 속도의 85%까지만 움직입니다. 저장소의 새 정책은 순간적으로 100%에 닿습니다. **처음 시험할 때는 v0.1이나 dance2가 더 안전합니다.**
 
 ## 확인한 것과 확인하지 못한 것
 

@@ -16,6 +16,7 @@ Modified files of the original:
 - `.gitignore`
 - `README.md`
 - `mimicnow/action_prior.py`
+- `mimicnow/actor_critic.py`
 - `mimicnow/body_positions.py`
 - `mimicnow/buffer.py`
 - `mimicnow/collector.py`

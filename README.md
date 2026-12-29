@@ -73,6 +73,8 @@ export is checked against the original policy and against ROBOTIS's own test vec
 or the odometer cannot be exported: the robot software has no place for a position. Installation, checks and the order of tests on the gantry:
 [docs/ROBOT_ko.md](docs/ROBOT_ko.md) (Korean).
 
+Dance1 and Dance2 are also ready to install, without training or exporting: [Releases](https://github.com/rllab-postech/MimicNow_k1/releases).
+
 ## Results
 
 One training run each on an RTX A6000, evaluated in simulation over the whole motion. No run fell.
@@ -115,6 +117,16 @@ The two source videos, their motions and their policies are not included, becaus
    `measure_jumps.py` restores the hops. `tools/prepare_k1.py` writes the training data.
 2. **Training** (`mimicnow/`, `scripts/train.py`): MimicNow learns a world model of the robot and trains the policy inside it.
 3. **Position** (`mimicnow/odometer.py`): a small network estimates the K1's movement from the joint encoders, the IMU and the leg kinematics.
+
+| where | what |
+|---|---|
+| `k1.py` | all commands |
+| `mimicnow/` | training method, robots, odometer, robot inputs |
+| `scripts/` | train, evaluate, record, export and test |
+| `tools/`, `tools/video/` | environment, training data, motions from videos ([overview](tools/README.md)) |
+| `configs/`, `checkpoints/` | settings and released policies |
+| `data/` | robot models, the two dances |
+| `docs/` | [guide](docs/GUIDE_ko.md) and [real robot](docs/ROBOT_ko.md) in Korean, [changes to MimicNow](docs/CHANGES.md), [original README](docs/MIMICNOW.md) |
 
 `configs/mimicnow_k1.yaml` has all training settings. The original BONES-SEED / Unitree G1 experiments still work as described in
 [docs/MIMICNOW.md](docs/MIMICNOW.md).

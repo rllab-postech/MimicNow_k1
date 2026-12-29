@@ -1,6 +1,18 @@
 # Data preparation
 
-Everything the method reads besides the code: the BONES-SEED motion store, the clip taxonomy and the robot assets.
+## K1
+
+`python3 k1.py` runs most of these for you; their docstrings list all options.
+
+| tool | does |
+|---|---|
+| `setup_env.sh` | installs the Python environment |
+| `prepare_k1.py` | K1 motions (`.npz`, `.csv`) to the training store, clip taxonomy and K1 assets |
+| `video/` | video of a person to K1 motion: [video/README.md](video/README.md) |
+| `install_robot_policy.py` | copied into every robot export as `install.py`: [docs/ROBOT_ko.md](../docs/ROBOT_ko.md) |
+| `fit_leg_gap.py`, `fit_body_gaps.py` | refit the clearance networks of `data/k1_description` (`MIMICNOW_ROBOT=k1`) |
+
+The rest of this page is the original's, for the Unitree G1: the BONES-SEED motion store, the clip taxonomy and the robot assets.
 
 ## BONES-SEED motion store
 
