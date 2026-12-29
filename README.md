@@ -83,6 +83,17 @@ One training run each on an RTX A6000, evaluated in simulation over the whole mo
 | Gymnastics from a video (4 min 41 s) | 45 min | 0.961 | 3.3 cm |
 | Group dance from a video (3 min 2 s) | 45 min | 0.950 | 3.8 cm |
 
+**Compared with BlinkMimic**, one of the methods that ROBOTIS ships for the K1 in [cyclo_lab](https://github.com/ROBOTIS-GIT/cyclo_lab) (commit fa320af), after the same 30 minutes on the
+same GPU and scored by one script:
+
+| | body position error | feet | joint error (RMS) | score |
+|---|---|---|---|---|
+| Dance1: this project / BlinkMimic | 2.4 / **2.1** cm | 4.9 / **3.4** cm | 4.7 / **3.2** deg | 0.970 / **0.979** |
+| Dance2: this project / BlinkMimic | 1.9 / 2.0 cm | 3.1 / **2.5** cm | 2.9 / **2.5** deg | 0.985 / 0.987 |
+
+On these two short dances BlinkMimic is slightly more accurate, above all at the feet, and gets there sooner. One run each, every policy in its own
+simulator. Long motions from videos were not compared. ROBOTIS publishes no such numbers, so these are our own measurements.
+
 Distance from where the K1 should be at the end of the motion:
 
 | how the policy knows its position | gymnastics | group dance |
