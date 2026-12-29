@@ -20,6 +20,9 @@ vertically so that its feet rest on the floor, following a slow drift of the flo
     MIMICNOW_ROBOT=k1 .venv/bin/python tools/prepare_k1.py --motions clip_umr.csv --csv-fps 30 --ground \
         --store data/k1_motions/clip --taxonomy configs/curricula/k1_clip.json
 
+Moments in which a joint moves faster than --speed-limit (80%) of what its motor can do are slowed down, so that the robot can follow. An existing
+store is brought to the limit with its own folder as --motions and --store.
+
 Velocities are central differences of the positions (one-sided at the ends), as for BONES-SEED; the velocities stored
 in the .npz are used as a check only.
 """
@@ -285,6 +288,46 @@ def hop_motion(p, quat, q, joint_names, xml, height, hops, scale, crouch=0.03):
     return p, q, lift, worst
 
 
+def limit_speed(states, limits, share, catch_up=0.1, reach=0.03):
+    """Slow the moments down in which a joint is faster than ``share`` of its motor's speed limit; poses do not change.
+
+    All joints and the root slow down together, smoothly, so that feet on the floor stay where they are. Calmer moments run up to ``catch_up``
+    faster until the motion is back in time, so that it stays with its music. Returns the states and the delay of every frame [s]."""
+    from scipy.ndimage import gaussian_filter1d, minimum_filter1d
+
+    J, n = len(limits), len(states)
+    p, R, q = states[:, :3].astype(np.float64), states[:, 3:12].reshape(-1, 3, 3).astype(np.float64), states[:, 18 : 18 + J].astype(np.float64)
+    from scipy.spatial.transform import Rotation, Slerp
+
+    allowed = share * np.ones(n)
+    for _ in range(12):  # interpolation and smoothing cut corners: tighten where the result is still too fast
+        fast = np.abs(np.diff(q, axis=0) * FPS / limits).max(1)
+        fast = np.maximum(np.r_[fast, fast[-1]], np.r_[fast[0], fast])
+        rate = np.minimum(allowed / np.maximum(fast, 1e-6), 1 + catch_up)
+        width = int(reach * FPS)
+        rate = gaussian_filter1d(minimum_filter1d(rate, 2 * width + 1, mode="nearest"), width / 2, mode="nearest")
+        at, delay = [0.0], [0.0]
+        while at[-1] < n - 1:
+            now = at[-1]
+            step = min(np.interp(now, np.arange(n), rate), 1 + min(delay[-1] / 1.0, catch_up))
+            at.append(now + step)
+            delay.append(max(delay[-1] + (1 - step) / FPS, 0.0))
+        at[-1] = n - 1.0
+        at, i = np.array(at), np.minimum(np.array(at).astype(int), n - 2)
+        u = (at - i)[:, None]
+        out = [p[i] * (1 - u) + p[i + 1] * u, Slerp(np.arange(n), Rotation.from_matrix(R))(at), q[i] * (1 - u) + q[i + 1] * u]
+        ratio = np.abs(np.diff(out[2], axis=0) * FPS / limits).max(1)
+        if ratio.max() <= share * 1.005:
+            break
+        for t in np.flatnonzero(ratio > share):
+            a = int(at[t])
+            allowed[max(a - 1, 0) : a + 3] = np.minimum(allowed[max(a - 1, 0) : a + 3], allowed[a] * share / ratio[t])
+    p, quat, q = out[0], out[1].as_quat()[:, [3, 0, 1, 2]], out[2]
+    quat = quat * np.cumprod(np.where(np.r_[1.0, (quat[1:] * quat[:-1]).sum(1)] < 0, -1.0, 1.0))[:, None]
+    v, qd, w = np.gradient(p, 1 / FPS, axis=0), np.gradient(q, 1 / FPS, axis=0), angular_velocity(quat)
+    return np.concatenate((p, quat_to_mat(quat), v, w, q, qd), 1).astype(np.float32), np.array(delay)
+
+
 def load_csv(path, joint_names, fps, ground, xml, limits, cutoff=0.0, lift=None, hop_scale=0.7, flight=0.8):
     x = np.loadtxt(path, delimiter=",", ndmin=2)
     if x.shape[1] != 7 + len(joint_names) or not np.isfinite(x).all():
@@ -376,7 +419,13 @@ def check_kinematics(states, body_tracks):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ai-sapiens", help="Checkout of ROBOTIS-GIT/ai_sapiens (omit to keep the prepared assets)")
-    p.add_argument("--motions", nargs="+", required=True)
+    p.add_argument("--motions", nargs="+", required=True, help=".npz or .csv motions, or the folder of an existing store")
+    p.add_argument(
+        "--speed-limit",
+        type=float,
+        default=0.8,
+        help="Slow down moments in which a joint is faster than this share of its motor's limit (0: off)",
+    )
     p.add_argument("--csv-fps", type=float, default=30.0, help="Frame rate of the .csv motions (printed by UMR)")
     p.add_argument("--ground", action="store_true", help="Put the feet of the .csv motions on the floor")
     p.add_argument("--smooth-hz", type=float, default=0.0, help="Low-pass the .csv motions at this frequency (0: off)")
@@ -396,7 +445,7 @@ def main():
     args = p.parse_args()
     if os.environ.get("MIMICNOW_ROBOT") != "k1":
         p.error("Set MIMICNOW_ROBOT=k1")
-    from mimicnow.robot import DATA_DIR, DESCRIPTION_DIR, JOINT_NAMES, MJCF_PATH, USD_PATH
+    from mimicnow.robot import DATA_DIR, DESCRIPTION_DIR, JOINT_NAMES, MJCF_PATH, USD_PATH, motor_of
 
     if args.ai_sapiens:
         write_description(Path(args.ai_sapiens).resolve(), Path(DESCRIPTION_DIR))
@@ -409,9 +458,23 @@ def main():
             raise RuntimeError(f"USD written to {usd}, expected {USD_PATH}")
         print("USD:", usd)
 
-    clips, parts, row = [], [], 0
+    sources = []
     for path in map(Path, args.motions):
-        if path.suffix == ".csv":
+        if path.is_dir():  # motions of a store, before any speed limit
+            old = json.loads((path / "library.json").read_text())
+            kept = path / "states_before_speed_limit.npy"
+            x = np.load(kept if old.get("speed_limit") and kept.exists() else path / "states.npy")
+            for c in old["motions"]:
+                first, count = c.get("first_row_before", c["first_row"]), c.get("frames_before", c["resampled_frames"])
+                sources.append((c["name"], c["source"], c["source_sha256"], c["source_frames"], x[first : first + count]))
+        else:
+            sources.append((path.stem, path.name, hashlib.sha256(path.read_bytes()).hexdigest(), None, path))
+    clips, parts, before, row = [], [], [], 0
+    speed = np.array([motor_of(n)[1] for n in JOINT_NAMES])
+    for name, source, digest, source_frames, path in sources:
+        if isinstance(path, np.ndarray):
+            states = path
+        elif path.suffix == ".csv":
             from mimicnow.kinematics import RobotKinematics
 
             kin = RobotKinematics("cpu")
@@ -436,17 +499,18 @@ def main():
             )
             if error > 0.005:
                 raise ValueError(f"{path}: the K1 Rev.3 kinematics do not reproduce the file's body positions")
-        clips.append(
-            {
-                "name": path.stem,
-                "source": path.name,
-                "source_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                "source_frames": source_frames,
-                "resampled_frames": len(states),
-                "first_row": row,
-                "last_row": row + len(states) - 1,
-            }
-        )
+        clip = {"name": name, "source": source, "source_sha256": digest, "source_frames": source_frames}
+        clip |= {"first_row_before": sum(map(len, before)), "frames_before": len(states)}
+        before.append(states)
+        if args.speed_limit:
+            peak = np.abs(np.diff(states[:, 18 : 18 + len(speed)], axis=0) * FPS / speed)
+            states, delay = limit_speed(states, speed, args.speed_limit)
+            after = np.abs(np.diff(states[:, 18 : 18 + len(speed)], axis=0) * FPS / speed)
+            print(
+                f"{name}: fastest joint {JOINT_NAMES[peak.max(0).argmax()]} at {peak.max():.0%} of its motor's limit, now {after.max():.0%}; "
+                f"slower moments put it up to {delay.max():.2f} s behind the original, {len(states) / FPS:.1f} s long (was {len(before[-1]) / FPS:.1f})"
+            )
+        clips.append(clip | {"resampled_frames": len(states), "first_row": row, "last_row": row + len(states) - 1})
         parts.append(states)
         row += len(states)
     if (
@@ -475,9 +539,12 @@ def main():
     store = Path(args.store)
     store.mkdir(parents=True, exist_ok=True)
     np.save(store / "states.npy", np.concatenate(parts))
+    if args.speed_limit and not args.split:
+        np.save(store / "states_before_speed_limit.npy", np.concatenate(before))
     library = {
         "robot": "k1",
         "num_frames": row,
+        "speed_limit": args.speed_limit,
         "states_sha256": hashlib.sha256((store / "states.npy").read_bytes()).hexdigest(),
         "motions": clips,
     }

@@ -110,6 +110,7 @@ def build_parser():
     p.add_argument("--reward_action_rate", type=float, default=-0.1)
     p.add_argument("--reward_root_pos_std", type=float, default=0.3, help="Tolerance of the root position [m]")
     p.add_argument("--reward_foot_contact", type=float, default=0., help="Weight of the foot contact term (0: off, as in the paper)")
+    p.add_argument("--reward_joint_speed", type=float, default=0., help="Weight of the cost of joints faster than 80%% of their motor's limit (0: off, as in the paper)")
     p.add_argument("--root_feedback", type=float, default=0., help="Observe the horizontal offset to the reference root, up to this many metres (0: off)")
     return p
 

@@ -124,6 +124,7 @@ def test(folder, motion_file, args):
 
     current = np.array([d.qpos[qadr] for d in datas])  # targets the motors follow
     peak_torque, peak_speed, saturated = np.zeros((N, J)), np.zeros((N, J)), np.zeros((N, J))
+    hard, quick = np.zeros((N, J)), np.zeros((N, J))  # steps above 90% of the torque and of the speed limit
     raw_peak, jump = np.zeros(N), np.zeros(N)
     fell, stopped = np.full(N, -1), np.full(N, -1)
     T = len(ref) - 1
@@ -146,6 +147,8 @@ def test(folder, motion_file, args):
             force = np.abs(d.actuator_force[act])
             peak_torque[i] = np.maximum(peak_torque[i], force)
             saturated[i] += force > 0.99 * bound
+            hard[i] += force > 0.9 * bound
+            quick[i] += np.abs(d.qvel[vadr]) > 0.9 * speed_limit
             peak_speed[i] = np.maximum(peak_speed[i], np.abs(d.qvel[vadr]))
 
     waiting, previous = [[] for _ in range(N)], None
@@ -224,8 +227,14 @@ def test(folder, motion_file, args):
         print(
             f"             network output up to {raw_peak[calm].max():.1f} (the robot stops at {RAW_ACTION_LIMIT:.0f} with a jump of 90 deg; largest jump {np.degrees(jump[calm].max()):.0f} deg)"
         )
-        if use[a] > 0.9 or fast[b] > 0.9:
-            print("             CAUTION: close to what the motors can do; jumps and fast steps may fail on the robot")
+        for what, count in (("SPEED", quick), ("torque", hard)):
+            seconds = count[calm].max(0) * 0.002
+            if seconds.max() > 0:
+                k = seconds.argmax()
+                print(
+                    f"             CAUTION, {what}: {joints[k]} is above 90% of its limit for {seconds[k]:.2f} s of {T / 50:.0f} s (worst robot)"
+                    + ("; the motor may not follow, slow the motion down" if what == "SPEED" else "; watch the motor's temperature")
+                )
     (folder.parents[1] / f"test_{title}.json").write_text(json.dumps(result, indent=1) + "\n")
     if args.video:
         os.environ["MIMICNOW_ROBOT"] = "k1"

@@ -14,7 +14,7 @@ import torch
 
 from .kinematics import RobotKinematics
 from .motion import CONTROL_DT, MotionLib
-from .robot import NUM_JOINTS, TRACKED_BODIES
+from .robot import JOINT_NAMES, NUM_JOINTS, TRACKED_BODIES, motor_of
 from .rotations import mat_to_6d, mat_to_quat, quat_to_mat, rot_angle_sq, yaw_mat
 
 NUM_J = NUM_JOINTS
@@ -98,6 +98,7 @@ class MDP:
         dev = default_q.device
         self.obs_noise = OBS_NOISE.to(dev)
         self.ref_down = None
+        self.speed_limit = torch.tensor([motor_of(n)[1] for n in JOINT_NAMES], device=dev)
 
     @torch.no_grad()
     def prepare_foot_contact(self, soles, margin=0.02, speed=0.5):
@@ -142,10 +143,11 @@ class MDP:
         return o + (2 * torch.rand_like(o) - 1) * self.obs_noise
 
     # ---------------- reward / termination ----------------
-    def reward(self, S, f, a, a_prev, terms: bool = False, w_contact: float = 0.0):
+    def reward(self, S, f, a, a_prev, terms: bool = False, w_contact: float = 0.0, w_speed: float = 0.0):
         """Per-step reward (already multiplied by dt) comparing S with reference frame f. ``w_contact`` adds the foot
         contact term (training in imagination only, an idea of InstantTrack and BlinkMimic): each foot is down when the
-        reference's is, and does not slide while it is."""
+        reference's is, and does not slide while it is. ``w_speed`` is the cost of a joint moving faster than 80% of its motor's
+        limit (imagination only as well): per joint, linear, 0.2 at the limit."""
         c, m = self.cfg, self.motion
         ref_body_p, ref_body_R, ref_body_v, ref_body_w = m.reference_bodies(f)
         p, R, v, w, q, qd = S
@@ -179,6 +181,8 @@ class MDP:
             sliding = bv[..., FEET, :2].square().sum(-1)
             contact = 1 - (down - ref_down) ** 2 + ref_down * torch.exp(-sliding / 0.3**2)
             r = r + w_contact * contact.mean(-1) * CONTROL_DT
+        if w_speed:
+            r = r - w_speed * torch.relu(qd.abs() / self.speed_limit - 0.8).sum(-1) * CONTROL_DT
         if terms:
             return r, {
                 "track": r_track * CONTROL_DT,

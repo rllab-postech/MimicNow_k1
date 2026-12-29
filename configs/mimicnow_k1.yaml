@@ -75,3 +75,6 @@ handin_ema_start_s: 300
 
 # Feet: down when the reference's are, and not sliding while they are (training only, the evaluation does not count it)
 reward_foot_contact: 0.25
+
+# Motors: joints faster than 80% of their motor's speed limit cost reward (training only)
+reward_joint_speed: 10.0

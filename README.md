@@ -16,6 +16,8 @@ What this project adds on top of [MimicNow](https://github.com/wangyenjen/MimicN
 - **Motions from ordinary videos**, without a mocap suit or an account: extraction, retargeting, arms and hops corrected for the K1.
 - **Files for the real robot**: policies use only inputs that the K1 has, export to the format of ROBOTIS's `ai_sapiens_sim2real` and are tested in MuJoCo with late commands,
   sensor noise, pushes and differing robots.
+- **Motions within the motors' speed**: moments that are too fast for the K1 are slowed down to 80% of what its motors can do; calmer moments catch up, so that the motion
+  stays with its music.
 - **Long motions that stay in place** (simulation only, `--know-position`): 3 cm from the start after 4 min 41 s, instead of 73 cm; with a **learned
   odometer** instead of motion capture.
 - **One command per step**, and a trained example.
@@ -77,7 +79,7 @@ to work while the robot program runs, and puts the previous state back if anythi
 
 ROBOTIS's robot software already reads BlinkMimic policies, and MimicNow's inputs have the same content, so the software needs no change. The
 export is checked against the original policy and against ROBOTIS's own test vectors; its complete ROS 2 stack (0.8.1: robot program,
-controllers, safety controller, gantry, remote control messages) danced both dances in ROBOTIS's MuJoCo simulation, 24 of 24 runs without a fall. It was not run on a real robot. A policy trained with
+controllers, safety controller, gantry, remote control messages) danced both dances in ROBOTIS's MuJoCo simulation, 8 of 8 runs without a fall, also on a slippery floor and with 10% more or less mass. It was not run on a real robot. A policy trained with
 `--know-position` (`root_feedback: 0.3`) cannot be exported, with or without the odometer: the robot software has no place for a position. `video` and `train` made such policies by
 default until 29 December 2026; `grep root_feedback runs/k1_NAME/args.json` shows 0.0, or nothing, for a policy that can be exported. Train the others again. Installation, checks and the order of tests on the gantry:
 [docs/ROBOT_ko.md](docs/ROBOT_ko.md) (Korean).
@@ -90,7 +92,7 @@ One training run each on an RTX A6000, evaluated in simulation over the whole mo
 
 | motion | training | score (1 is perfect) | body position error |
 |---|---|---|---|
-| Dance1 / Dance2 (6 s each) | 30 min | 0.979 / 0.983 | 2.0 / 2.0 cm |
+| Dance1 / Dance2 (6 s each) | 30 min | 0.979 / 0.983 | 2.0 / 1.9 cm |
 | Gymnastics from a video (4 min 41 s) | 45 min | 0.961 | 3.3 cm |
 | Group dance from a video (3 min 2 s) | 45 min | 0.950 | 3.8 cm |
 
@@ -107,7 +109,8 @@ same GPU and scored by one script:
 
 The two are about equally accurate: BlinkMimic follows the joints more closely, ours slides less. One run each, every policy in its own simulator; differences of a
 few thousandths of the score or a millimetre mean nothing. Long motions from videos were not compared. ROBOTIS publishes no such numbers, so these are our own
-measurements. Our first version, with the original's larger world model and without the foot contact reward, was slightly behind (0.970 / 0.985).
+measurements. They were measured before
+the speed limit was added; the policy in `checkpoints/` has it (knees at 80% of their motors' limit instead of 99% in Dance1) and tracks its slightly slower motion as closely. Our first version, with the original's larger world model and without the foot contact reward, was slightly behind (0.970 / 0.985).
 
 Distance from where the K1 should be at the end of the motion:
 

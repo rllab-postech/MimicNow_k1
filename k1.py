@@ -62,8 +62,22 @@ class Motion:
         if self.dance and not (self.store / "library.json").exists():
             files = [ROOT / f"data/k1_dances/dance{i}.npz" for i in (1, 2)]
             run(PYTHON, "tools/prepare_k1.py", "--motions", *files, MIMICNOW_ROBOT="k1")
+        self.limit_speed()
         if not (self.store / "library.json").exists() or not self.config.exists():
             sys.exit(f"There is no motion {self.name!r}. Make it with: python k1.py video clip.mp4 --name {self.name}")
+
+    def limit_speed(self):
+        """Motions made before 30 December 2026 may ask for more speed than the motors have: slow those moments down, once."""
+        library = self.store / "library.json"
+        if not library.exists() or "speed_limit" in json.loads(library.read_text()):
+            return
+        print("This motion was made without a speed limit: slowing down the moments that are too fast for the motors")
+        taxonomy = ROOT / f"configs/curricula/{'k1_categories' if self.dance else 'k1_' + self.name}.json"
+        train = self.store / "train"
+        if train.exists():  # first, as it is cut from the motion that the second call replaces
+            run(PYTHON, "tools/prepare_k1.py", "--motions", self.store, "--store", train, "--taxonomy", taxonomy, "--split", 12, MIMICNOW_ROBOT="k1")
+            taxonomy = self.store / "taxonomy.json"
+        run(PYTHON, "tools/prepare_k1.py", "--motions", self.store, "--store", self.store, "--taxonomy", taxonomy, MIMICNOW_ROBOT="k1")
 
     def runs(self):
         """Finished runs, oldest first."""
@@ -94,6 +108,8 @@ class Motion:
         text = re.sub(r"(?m)^(root_feedback|reward_root_pos_std):.*\n?", "", self.config.read_text())
         if position:
             text = text.rstrip() + "\n\n# Observe the horizontal offset to the reference, up to 0.3 m\nroot_feedback: 0.3\nreward_root_pos_std: 0.15\n"
+        if "reward_joint_speed:" not in text:  # older configs
+            text = text.rstrip() + "\n\n# Joints faster than 80% of their motor's speed limit cost reward\nreward_joint_speed: 10.0\n"
         path = run_dir.with_name(run_dir.name + ".yaml")
         path.parent.mkdir(exist_ok=True)
         path.write_text(text)
