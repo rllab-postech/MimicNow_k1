@@ -98,6 +98,10 @@ train_cfg = RewardCfg(term_height=args.train_term_height, term_tilt=args.train_t
                       body_linvel_std=args.reward_linvel_std, w_action_rate=args.reward_action_rate,
                       root_pos_std=args.reward_root_pos_std)
 mdp = MDP(kin, motion, torch.tensor(default_joint_pos_list(), device=dev), cfg=train_cfg)
+if args.reward_foot_contact:
+    from mimicnow.odometer import sole_points
+    print(f"foot contact reward: weight {args.reward_foot_contact:g}, reference feet on the floor "
+          f"{float(mdp.prepare_foot_contact(sole_points()[:, :4])):.0%} of the time", flush=True)
 if not bool((motion.clip_len > H).any()):
     raise ValueError("Motion library has no valid imagination horizon")
 wm = WorldModel(hidden=tuple(args.wm_hidden), semi_implicit=args.wm_semi_implicit).to(dev)

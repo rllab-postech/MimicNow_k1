@@ -40,6 +40,7 @@ OBS_NOISE = torch.cat(
         torch.full((OBS_DIM - 3 * NUM_J - 12,), 0.02),
     )
 )
+FEET = [i for i, n in enumerate(TRACKED_BODIES) if "ankle_roll" in n]
 MAX_STEP_REWARD = (4 * 1.0 + 2 * 0.5) * CONTROL_DT
 
 
@@ -96,6 +97,31 @@ class MDP:
         self.soft_lo, self.soft_hi = mid - half * cfg.soft_limit_factor, mid + half * cfg.soft_limit_factor
         dev = default_q.device
         self.obs_noise = OBS_NOISE.to(dev)
+        self.ref_down = None
+
+    @torch.no_grad()
+    def prepare_foot_contact(self, soles, margin=0.02, speed=0.5):
+        """Which feet of the reference stand on the floor, per frame (needed by ``w_contact``).
+
+        Reference motions sink into the floor or float by centimetres, so each clip has its own floor: the height its
+        soles rarely go below. A foot is down when its sole's lowest corner is within ``margin`` of it and the foot is slower than
+        ``speed``. ``soles``: corners of both soles in the frame of the ankle roll link (2, n, 3)."""
+        self.soles, self.foot_z = soles.to(self.default_q.device), margin / 2
+        m = self.motion
+        z, v = [], []
+        for f in torch.arange(len(m.root_p), device=m.root_p.device).split(1 << 16):
+            p, R, w, _ = m.reference_bodies(f)
+            z.append(self.sole_heights(p, R)), v.append(w[:, FEET, :2].norm(dim=-1))
+        z, v = torch.cat(z), torch.cat(v)
+        self.ref_down = torch.zeros_like(z)
+        for a, b in zip(m.clip_start.tolist(), m.clip_end.tolist()):
+            floor = z[a : b + 1].flatten().quantile(0.05)
+            self.ref_down[a : b + 1] = ((z[a : b + 1] < floor + margin) & (v[a : b + 1] < speed)).float()
+        return self.ref_down.mean()
+
+    def sole_heights(self, body_p, body_R):
+        """Height of the lowest corner of each sole (..., 2)."""
+        return body_p[..., FEET, 2] + (body_R[..., FEET, 2, :].unsqueeze(-2) * self.soles).sum(-1).amin(-1)
 
     # ---------------- observation ----------------
     def obs(self, S, a_prev, xi, f) -> torch.Tensor:
@@ -116,8 +142,10 @@ class MDP:
         return o + (2 * torch.rand_like(o) - 1) * self.obs_noise
 
     # ---------------- reward / termination ----------------
-    def reward(self, S, f, a, a_prev, terms: bool = False):
-        """Per-step reward (already multiplied by dt) comparing S with reference frame f."""
+    def reward(self, S, f, a, a_prev, terms: bool = False, w_contact: float = 0.0):
+        """Per-step reward (already multiplied by dt) comparing S with reference frame f. ``w_contact`` adds the foot
+        contact term (training in imagination only, an idea of InstantTrack and BlinkMimic): each foot is down when the
+        reference's is, and does not slide while it is."""
         c, m = self.cfg, self.motion
         ref_body_p, ref_body_R, ref_body_v, ref_body_w = m.reference_bodies(f)
         p, R, v, w, q, qd = S
@@ -145,6 +173,12 @@ class MDP:
         r_rate = ((a - a_prev) ** 2).sum(-1)
         r_lim = (torch.relu(q - self.soft_hi) + torch.relu(self.soft_lo - q)).sum(-1)
         r = (r_track + c.w_action_rate * r_rate + c.w_joint_limit * r_lim) * CONTROL_DT
+        if w_contact:
+            down = torch.sigmoid((self.foot_z - self.sole_heights(bp, bR)) / 0.005)  # smooth over 5 mm
+            ref_down = self.ref_down[f]
+            sliding = bv[..., FEET, :2].square().sum(-1)
+            contact = 1 - (down - ref_down) ** 2 + ref_down * torch.exp(-sliding / 0.3**2)
+            r = r + w_contact * contact.mean(-1) * CONTROL_DT
         if terms:
             return r, {
                 "track": r_track * CONTROL_DT,

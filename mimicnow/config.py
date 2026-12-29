@@ -109,6 +109,7 @@ def build_parser():
     p.add_argument("--reward_linvel_std", type=float, default=1.0, help="Tolerance of the body velocities [m/s]; lower asks for livelier hops")
     p.add_argument("--reward_action_rate", type=float, default=-0.1)
     p.add_argument("--reward_root_pos_std", type=float, default=0.3, help="Tolerance of the root position [m]")
+    p.add_argument("--reward_foot_contact", type=float, default=0., help="Weight of the foot contact term (0: off, as in the paper)")
     p.add_argument("--root_feedback", type=float, default=0., help="Observe the horizontal offset to the reference root, up to this many metres (0: off)")
     return p
 

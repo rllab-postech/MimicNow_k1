@@ -84,7 +84,8 @@ ros2 launch ai_sapiens_sim2real ai_sapiens_sim2real.launch.py robot:=k1 command_
 
 동작이 끝나면 로봇은 걷기 정책(`Velocity`)으로 넘어갑니다. 마지막 자세가 서 있는 자세와 많이 다르면 이때 흔들릴 수 있습니다.
 
-바로 쓸 수 있게 묶은 dance1·dance2 파일은 [Releases](https://github.com/rllab-postech/MimicNow_k1/releases)에 있습니다.
+바로 쓸 수 있게 묶은 dance1·dance2 파일은 [Releases](https://github.com/rllab-postech/MimicNow_k1/releases)에 있습니다. v0.1은 이전 정책이라 조금 덜 정확하지만,
+dance1에서 무릎이 모터 속도의 85%까지만 움직입니다. 저장소의 새 정책은 순간적으로 100%에 닿습니다. **처음 시험할 때는 v0.1이나 dance2가 더 안전합니다.**
 
 ## 확인한 것과 확인하지 못한 것
 

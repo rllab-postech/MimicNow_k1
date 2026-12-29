@@ -1,5 +1,6 @@
 # MimicNow on the ROBOTIS AI Sapiens K1 Rev.3 (23 DoF), motions Dance1 + Dance2 of ROBOTIS-GIT/cyclo_lab (its SuperMimic
-# task 001). Data and assets: tools/prepare_k1.py. The method's values are those of configs/mimicnow.yaml.
+# task 001). Data and assets: tools/prepare_k1.py. The method's values are those of configs/mimicnow.yaml,
+# except for the smaller world model (two dances need no more, and it trains 1.7 times faster) and the foot contact reward.
 robot: k1
 motion_dir: data/k1_motions/store
 adaptive_actor_taxonomy: configs/curricula/k1_categories.json
@@ -22,7 +23,7 @@ replay_archive_chunk_steps: 16
 replay_archive_mix: 0.15
 
 # World model
-wm_hidden: [2048, 2048, 2048]
+wm_hidden: [1024, 1024, 1024]
 wm_window: 8             # multi-step training windows
 wm_batch: 2048
 wm_batches: 10           # batches per iteration (4 after iteration 1500)
@@ -71,3 +72,6 @@ review_recent: 3         # candidates: segments flagged in any of the last 3 exa
 # Hand-in
 handin_ema_halflife: 150 # final.pt = EMA of the policy weights, half-life 150 actor updates; final_live.pt = live policy
 handin_ema_start_s: 300
+
+# Feet: down when the reference's are, and not sliding while they are (training only, the evaluation does not count it)
+reward_foot_contact: 0.25

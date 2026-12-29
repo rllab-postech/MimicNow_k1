@@ -254,6 +254,9 @@ def main():
     text = re.sub(r"(?m)^motion_dir: .*", f"motion_dir: {train.relative_to(ROOT)}", text)
     text = re.sub(r"(?m)^adaptive_actor_taxonomy: .*", f"adaptive_actor_taxonomy: {taxonomy}", text)
     body = text[text.index("robot: k1") :]
+    # Long motions were tested with the original's larger world model and without the foot contact reward.
+    body = re.sub(r"(?m)^wm_hidden: .*", "wm_hidden: [2048, 2048, 2048]", body)
+    body = re.sub(r"\n# Feet: down when .*\nreward_foot_contact: .*\n", "", body)
     body = body.rstrip() + POSITION
     config = ROOT / f"configs/k1_{args.name}.yaml"
     config.write_text(

@@ -79,20 +79,21 @@ One training run each on an RTX A6000, evaluated in simulation over the whole mo
 
 | motion | training | score (1 is perfect) | body position error |
 |---|---|---|---|
-| Dance1 / Dance2 (6 s each) | 30 min | 0.970 / 0.985 | 2.4 / 1.9 cm |
+| Dance1 / Dance2 (6 s each) | 30 min | 0.979 / 0.983 | 2.0 / 2.0 cm |
 | Gymnastics from a video (4 min 41 s) | 45 min | 0.961 | 3.3 cm |
 | Group dance from a video (3 min 2 s) | 45 min | 0.950 | 3.8 cm |
 
 **Compared with BlinkMimic**, one of the methods that ROBOTIS ships for the K1 in [cyclo_lab](https://github.com/ROBOTIS-GIT/cyclo_lab) (commit fa320af), after the same 30 minutes on the
 same GPU and scored by one script:
 
-| | body position error | feet | joint error (RMS) | score |
-|---|---|---|---|---|
-| Dance1: this project / BlinkMimic | 2.4 / **2.1** cm | 4.9 / **3.4** cm | 4.7 / **3.2** deg | 0.970 / **0.979** |
-| Dance2: this project / BlinkMimic | 1.9 / 2.0 cm | 3.1 / **2.5** cm | 2.9 / **2.5** deg | 0.985 / 0.987 |
+| | body position error | feet | joint error (RMS) | feet sliding on the floor | score |
+|---|---|---|---|---|---|
+| Dance1: this project / BlinkMimic | 2.0 / 2.1 cm | 3.3 / 3.4 cm | 3.5 / **3.2** deg | **5** / 10 cm/s | 0.979 / 0.979 |
+| Dance2: this project / BlinkMimic | 2.0 / 2.0 cm | 3.1 / **2.5** cm | 3.4 / **2.5** deg | **8** / 12 cm/s | 0.983 / **0.987** |
 
-On these two short dances BlinkMimic is slightly more accurate, above all at the feet, and gets there sooner. One run each, every policy in its own
-simulator. Long motions from videos were not compared. ROBOTIS publishes no such numbers, so these are our own measurements.
+The two are about equally accurate: BlinkMimic follows the joints more closely, ours slides less. One run each, every policy in its own simulator; differences of a
+few thousandths of the score or a millimetre mean nothing. Long motions from videos were not compared. ROBOTIS publishes no such numbers, so these are our own
+measurements. Our first version, with the original's larger world model and without the foot contact reward, was slightly behind (0.970 / 0.985).
 
 Distance from where the K1 should be at the end of the motion:
 
@@ -139,6 +140,7 @@ Abbeel. The training method and most of the training code are theirs. If you use
   [soma-retargeter](https://github.com/ROBOTIS-GIT/soma-retargeter). This is not an official ROBOTIS project.
 - **NVIDIA**: [GEM-X](https://github.com/NVlabs/GEM-X) and [SOMA-X](https://github.com/NVlabs/SOMA-X), installed separately under their own licences.
 - **[XMimic](https://github.com/nico-bohlinger/xmimic)** by Nico Bohlinger: its notes gave the idea of the odometer. The implementation here is our own.
+- **[BlinkMimic](https://github.com/fuyichen0725/blinkmimic)** and InstantTrack: the idea of the foot contact reward and the size of the world model for few motions.
 - The acknowledgements of the original authors are in [docs/MIMICNOW.md](docs/MIMICNOW.md#acknowledgements-and-license).
 
 ## License
