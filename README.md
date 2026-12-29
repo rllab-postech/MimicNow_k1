@@ -44,6 +44,7 @@ python3 k1.py setup --video                                             # once, 
 python3 k1.py video clip.mp4 --name my_dance --start 5 --duration 30    # motion + preview video
 python3 k1.py train my_dance                                            # 45 minutes: policy, score, video
 python3 k1.py export my_dance                                           # files for the real robot, tested in MuJoCo
+python3 k1.py deploy my_dance --host root@k1-SERIAL.local               # onto the robot; it does not move
 ```
 
 **Look at the preview before training** (`data/k1_motions/my_dance/my_dance_preview.mp4`): a policy cannot be better than its motion. Best input:
@@ -59,6 +60,7 @@ a fixed camera, one person, the whole body always in view, a flat floor. Black b
 | `train NAME --know-position` | the same, but the policy observes its position: simulation only | `runs/k1_NAME/` |
 | `play NAME [--odometer]` | records the newest policy | `runs/k1_NAME/videos*/` |
 | `export NAME` | files for the robot, MuJoCo test | `runs/k1_NAME/robot/` |
+| `deploy NAME --host HOST [--check] [--remove]` | copies, installs, builds and checks them on the robot | the robot |
 | `odometer NAME` | for a `--know-position` policy: trains the odometer, measures the drift | `runs/k1_NAME/odometer/` |
 
 ## The real robot
@@ -66,10 +68,16 @@ a fixed camera, one person, the whole body always in view, a flat floor. Black b
 ```bash
 python3 k1.py train my_dance     # only inputs that the robot has: root_feedback is off (the two dances need no extra training)
 python3 k1.py export my_dance    # policy.onnx, sim2real.yaml, motion .csv, config entries; then the MuJoCo test
+python3 k1.py deploy my_dance --host root@k1-SERIAL.local    # exports first if needed; "local": the ai_sapiens container of this computer
 ```
 
+`deploy` installs the policy, builds, and loads it with the robot's own program while its command output is off. It never starts or stops the robot's services, refuses
+to work while the robot program runs, and puts the previous state back if anything fails. From a computer without this repository, copy `runs/k1_NAME/robot` there and run
+`python3 deploy.py --host root@k1-SERIAL.local`.
+
 ROBOTIS's robot software already reads BlinkMimic policies, and MimicNow's inputs have the same content, so the software needs no change. The
-export is checked against the original policy and against ROBOTIS's own test vectors; its ROS 2 program itself was not run. A policy trained with
+export is checked against the original policy and against ROBOTIS's own test vectors; its ROS 2 program (0.8.1) loads the files, but was not run
+with a robot, simulated or real. A policy trained with
 `--know-position` (`root_feedback: 0.3`) cannot be exported, with or without the odometer: the robot software has no place for a position. `video` and `train` made such policies by
 default until 29 December 2026; `grep root_feedback runs/k1_NAME/args.json` shows 0.0, or nothing, for a policy that can be exported. Train the others again. Installation, checks and the order of tests on the gantry:
 [docs/ROBOT_ko.md](docs/ROBOT_ko.md) (Korean).

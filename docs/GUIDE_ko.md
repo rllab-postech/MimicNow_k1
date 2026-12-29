@@ -76,7 +76,8 @@ ROBOTIS의 춤 두 개를 직접 학습하려면 `python3 k1.py train dance` (30
 기본 학습은 **실제 로봇용**입니다. 로봇에 있는 센서(관절, IMU)만 입력으로 쓰므로 바로 내보낼 수 있습니다. 다음 단계는 [ROBOT_ko.md](ROBOT_ko.md)에 있습니다.
 
 ```bash
-python3 k1.py export my_dance
+python3 k1.py export my_dance                                    # 로봇용 파일 만들기 + MuJoCo 시험
+python3 k1.py deploy my_dance --host root@k1-SERIAL.local        # 로봇에 설치 (로봇은 움직이지 않음)
 ```
 
 ## 6. 시뮬레이션에서 제자리 지키기 (선택)

@@ -4,7 +4,8 @@
     .venv/bin/python scripts/export_robot_policy.py --checkpoint runs/k1_dance/final.pt --motion-dir data/k1_motions/store --name dance --out-dir runs/k1_dance/robot
 
 Writes one policy asset with all motions of the store: <out-dir>/mimic/rllab_<name>/ with exported/policy.onnx, params/sim2real.yaml and
-params/<motion>.csv; the entries for the robot's k1_config.yaml; and install.py, which puts both into a checkout of ai_sapiens.
+params/<motion>.csv; the entries for the robot's k1_config.yaml; install.py, which puts both into a checkout of ai_sapiens; and deploy.py, which does
+that on the robot.
 The runtime's BlinkMimic input has the same content as
 MimicNow's, so its software needs no change. Policies with root_feedback cannot be exported: the runtime has no position.
 The network is checked against the original on random and on real inputs. Runs on the CPU.
@@ -159,6 +160,9 @@ def main():
     text = "# Entries for the sections of the same name in ai_sapiens_sim2real/config/k1_config.yaml; install.py adds them.\n"
     (out / f"{asset}_config.yaml").write_text(text + yaml.safe_dump(entries, sort_keys=False))
     shutil.copyfile(ROOT / "tools/install_robot_policy.py", out / "install.py")
+    shutil.copyfile(ROOT / "tools/deploy_robot_policy.py", out / "deploy.py")
+    for old in out.glob("test_*.*"):  # results of an earlier policy
+        old.unlink()
     print(f"Robot files: {out}\nMotions: " + ", ".join(states))
 
 

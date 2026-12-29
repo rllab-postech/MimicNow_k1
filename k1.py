@@ -8,6 +8,7 @@
     python k1.py train my_dance [--minutes 45]      train, evaluate and record a video ("dance": the two dances of ROBOTIS)
     python k1.py play my_dance                      record the newest policy of a motion again
     python k1.py export my_dance                    write the files for the robot and test them in MuJoCo with delays, noise and pushes
+    python k1.py deploy my_dance --host ROBOT       copy, install, build and check them on the robot, which does not move
     python k1.py train my_dance --know-position     simulation only: the policy observes its position and stays in place
     python k1.py odometer my_dance                  for such a policy: estimate the position from the robot's own sensors, measure the drift
 
@@ -255,18 +256,40 @@ def train(args):
     )
 
 
+def robot_files(motion):
+    """The newest policy that a robot can use, and the folder of its files for the robot."""
+    checkpoint = motion.newest(position=False) / "final.pt" if motion.runs() or not motion.dance else ROOT / "checkpoints/k1_dance.pt"
+    return checkpoint, checkpoint.parent / "robot" if checkpoint.parent.name.startswith("k1_") else ROOT / "runs/k1_demo/robot"
+
+
 def export(args):
     motion = Motion(args.name)
     motion.prepare()
-    checkpoint = motion.newest(position=False) / "final.pt" if motion.runs() or not motion.dance else ROOT / "checkpoints/k1_dance.pt"
-    out = checkpoint.parent / "robot" if checkpoint.parent.name.startswith("k1_") else ROOT / "runs/k1_demo/robot"
+    checkpoint, out = robot_files(motion)
     run(PYTHON, "scripts/export_robot_policy.py", "--checkpoint", checkpoint, "--motion-dir", motion.store, "--name", motion.name, "--out-dir", out)
     folder = out / f"mimic/rllab_{motion.name}"
     seconds = max(sum(1 for _ in open(f)) for f in (folder / "params").glob("*.csv")) / 50
     robots = min(1.0, max(30 / seconds, 0.12))  # motions of minutes: fewer robots per case
     print("\nTesting the exported files in MuJoCo" + (" (some minutes)" if seconds > 30 else ""))
     run(PYTHON, "scripts/test_robot_policy.py", folder, "--robots", round(robots, 2), "--video")
-    print(f"\nFiles for the robot: {out.relative_to(ROOT)}\nHow to install them on the K1: docs/ROBOT_ko.md. Start on the gantry.")
+    print(f"\nFiles for the robot: {out.relative_to(ROOT)}\nPut them on the K1: python k1.py deploy {motion.name} --host root@k1-SERIAL.local   (docs/ROBOT_ko.md; start on the gantry)")
+
+
+def deploy(args):
+    motion = Motion(args.name)
+    motion.prepare()
+    checkpoint, out = robot_files(motion)
+    policy = out / f"mimic/rllab_{motion.name}/exported/policy.onnx"
+    tested = {p.stem for p in policy.parents[1].glob("params/*.csv")} <= {p.stem[5:] for p in out.glob("test_*.json")}
+    if not (args.check or args.remove) and not (tested and policy.exists() and policy.stat().st_mtime >= checkpoint.stat().st_mtime):
+        print(f"{motion.name!r} is not exported and tested yet, or was trained again since:")
+        export(args)
+    elif not policy.exists():
+        sys.exit(f"{motion.name!r} is not exported: python k1.py export {motion.name}")
+    for tool in ("deploy", "install"):  # the newest version, also for files exported earlier
+        shutil.copyfile(ROOT / f"tools/{tool}_robot_policy.py", out / f"{tool}.py")
+    options = [*(["--check"] if args.check else []), *(["--remove"] if args.remove else [])]
+    run(sys.executable, out / "deploy.py", "--host", args.host, "--container", args.container, *options)
 
 
 def play(args):
@@ -339,6 +362,13 @@ def main():
     c = sub.add_parser("export", help="files for the real robot, tested in MuJoCo")
     c.add_argument("name")
     c.set_defaults(go=export)
+    c = sub.add_parser("deploy", help="put the files on the robot, build and check them; the robot does not move")
+    c.add_argument("name")
+    c.add_argument("--host", required=True, help="root@k1-SERIAL.local, or local for the ai_sapiens container of this computer")
+    c.add_argument("--container", default="ai_sapiens")
+    c.add_argument("--check", action="store_true", help="Only look whether the robot is ready, change nothing")
+    c.add_argument("--remove", action="store_true", help="Take the policy off the robot")
+    c.set_defaults(go=deploy)
     c = sub.add_parser("play", help="record the newest policy of a motion")
     c.add_argument("name")
     c.add_argument("--odometer", action="store_true", help="With the position from the odometer")

@@ -10,6 +10,7 @@
 | `prepare_k1.py` | K1 motions (`.npz`, `.csv`) to the training store, clip taxonomy and K1 assets |
 | `video/` | video of a person to K1 motion: [video/README.md](video/README.md) |
 | `install_robot_policy.py` | copied into every robot export as `install.py`: [docs/ROBOT_ko.md](../docs/ROBOT_ko.md) |
+| `deploy_robot_policy.py` | copied into every robot export as `deploy.py`: puts it on the robot (`k1.py deploy`) |
 | `fit_leg_gap.py`, `fit_body_gaps.py` | refit the clearance networks of `data/k1_description` (`MIMICNOW_ROBOT=k1`) |
 
 The rest of this page is the original's, for the Unitree G1: the BONES-SEED motion store, the clip taxonomy and the robot assets.

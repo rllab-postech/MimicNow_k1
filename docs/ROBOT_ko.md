@@ -44,35 +44,60 @@ python3 k1.py export my_dance
 - `torque up to`, `speed up to`: 90%를 넘으면 `CAUTION`이 나옵니다. 점프나 빠른 스텝은 실제 로봇에서 실패할 수 있습니다.
 - `starts with ... deg away from the robot's ready pose`: 크면 시작할 때 갑자기 움직입니다. 똑바로 선 자세로 시작하고 끝나는 구간을 쓰는 것이 안전합니다.
 
-## 3. 로봇 프로그램에 설치하기
+## 3. 로봇에 설치하기
 
-`ai_sapiens` 0.5.0 이상이 필요합니다(BlinkMimic 정책 지원). 이 문서는 0.8.1을 기준으로 확인했습니다. 내보낸 폴더는 이렇게 생겼습니다.
+`ai_sapiens` 0.5.0 이상이 필요합니다(BlinkMimic 정책 지원). 이 문서는 0.8.1을 기준으로 확인했습니다.
 
-```text
-runs/k1_my_dance/robot/
-  install.py
-  rllab_my_dance_config.yaml                      k1_config.yaml에 추가할 내용
-  mimic/rllab_my_dance/exported/policy.onnx
-  mimic/rllab_my_dance/params/sim2real.yaml
-  mimic/rllab_my_dance/params/my_dance.csv        세 파일은 한 벌입니다. 다른 학습의 파일과 섞지 마세요
+**먼저 K1을 갠트리에 매달고 로봇 프로그램을 멈추세요.** 프로그램이 로봇을 세워 두고 있을 수 있어서, 켜져 있으면 `deploy`는 아무것도 하지 않고 끝납니다. 로봇에서:
+
+```bash
+cycloctl service stop --container ai_sapiens --name ai_sapiens_sim2real
 ```
 
-폴더를 로봇 프로그램의 소스가 있는 컴퓨터로 복사한 뒤 실행합니다. `/data/ai_sapiens`는 ROBOTIS 문서에 나온 K1 안의 경로입니다. 먼저 시뮬레이션 PC에서 해보려면 내려받은 `ai_sapiens` 폴더를 쓰세요.
+그다음 이 컴퓨터에서 실행합니다. `SERIAL`은 로봇 뒷면에 적힌 시리얼 번호입니다. 접속 방법은 ROBOTIS의 [SSH 문서](https://docs.robotis.com/docs/systems/aisapiens/development_guide/ssh)에 있습니다.
+
+```bash
+python3 k1.py deploy my_dance --host root@k1-SERIAL.local --check    # 준비됐는지 보기만 함
+python3 k1.py deploy my_dance --host root@k1-SERIAL.local            # 설치
+```
+
+`deploy`가 하는 일은 다음과 같습니다. **로봇의 관절은 움직이지 않습니다.**
+
+1. 내보낸 파일이 없거나 오래됐으면 `export`부터 합니다. MuJoCo 시험에서 한 대라도 넘어졌으면 보내지 않습니다.
+2. 파일을 컨테이너로 복사하고 설정에 동작을 추가한 뒤 다시 빌드합니다. ROBOTIS의 `dance1`, `dance2`는 건드리지 않습니다.
+3. 실제 로봇 프로그램으로 모든 정책을 읽어 봅니다. 이때 관절 명령은 꺼져 있고, 로봇의 통신과도 분리되어 있습니다.
+4. 하나라도 실패하면 설정과 정책을 이전 상태로 되돌립니다.
+5. 조종기에서 고를 `Mode` 번호를 보여줍니다. 번호(06부터)가 이미 쓰이고 있으면 다음 빈 번호를 씁니다.
+
+| 하고 싶은 일 | 방법 |
+|---|---|
+| 새로 학습한 정책으로 바꾸기 | `deploy`를 다시 실행 |
+| 로봇에서 빼기 | `--remove` 추가 |
+| 로봇이 다른 컴퓨터에만 연결되어 있음 | `runs/k1_my_dance/robot` 폴더를 그 컴퓨터(맥도 됨)로 복사하고 폴더 안에서 `python3 deploy.py --host root@k1-SERIAL.local` |
+| 시뮬레이션 PC의 컨테이너에 설치 | `--host local` |
+| ROBOTIS 소프트웨어 업데이트 | 먼저 `--remove`로 빼고, 업데이트한 뒤 다시 `deploy` |
+
+<details>
+<summary>명령 없이 손으로 설치하기</summary>
+
+내보낸 폴더(`runs/k1_my_dance/robot/`)를 로봇으로 복사한 뒤 그 안에서 실행합니다. `/data/ai_sapiens`는 ROBOTIS 문서에 나온 K1 안의 경로입니다. 설정 파일은 백업되고, 되돌리려면 `--remove`를 붙입니다.
 
 ```bash
 python3 install.py /data/ai_sapiens
 ```
 
-설정 파일은 백업됩니다. 리모컨 번호(206부터)가 이미 쓰이고 있으면 다음 빈 번호를 쓰고, 마지막에 번호 목록을 보여줍니다. ROBOTIS의 `dance1`, `dance2`는 건드리지 않습니다.
-되돌리려면 끝에 `--remove`를 붙입니다. 그다음 **컨테이너 안에서** 다시 빌드해야 반영됩니다.
+그다음 **컨테이너 안에서** 다시 빌드합니다.
 
 ```bash
 cd ~/ros2_ws && colcon build --symlink-install --packages-select ai_sapiens_sim2real --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 ```
 
+`mimic/` 안의 `policy.onnx`, `sim2real.yaml`, `.csv`는 한 벌입니다. 다른 학습의 파일과 섞지 마세요.
+</details>
+
 ### 3-1. 미리 만든 춤 묶음
 
-dance1·dance2는 바로 설치할 수 있게 묶어 [Releases](https://github.com/rllab-postech/MimicNow_k1/releases)에 올려 두었습니다. 인터넷이 되는 K1에서 받아 설치한 뒤, 위와 똑같이 다시 빌드합니다.
+dance1·dance2는 바로 설치할 수 있게 묶어 [Releases](https://github.com/rllab-postech/MimicNow_k1/releases)에 올려 두었습니다. 이 묶음에는 `deploy.py`가 없습니다. 인터넷이 되는 K1에서 아래처럼 받아 설치한 뒤, 위의 "손으로 설치하기"에 있는 빌드 명령을 컨테이너 안에서 실행하세요.
 
 ```bash
 curl -LO https://github.com/rllab-postech/MimicNow_k1/releases/download/k1-robot-dance-v0.1/k1_robot_dance.tar.gz
@@ -99,7 +124,7 @@ ros2 launch ai_sapiens_sim2real ai_sapiens_sim2real.launch.py robot:=k1 command_
 
 ### 조종기에서 동작 고르기 (RadioMaster Pocket)
 
-번호는 `install.py`가 마지막에 보여준 `Mode` 번호입니다. 다른 동작을 설치하지 않았다면 dance1이 06, dance2가 07입니다.
+번호는 설치할 때 마지막에 나온 `Mode` 번호입니다. 다른 동작을 설치하지 않았다면 dance1이 06, dance2가 07입니다.
 
 1. MDL 옆 휠을 누르고, `EDIT`가 깜박일 때 돌려 번호를 고른 뒤 다시 누릅니다.
 2. 스위치로 상태를 바꿉니다.
@@ -132,5 +157,7 @@ ros2 launch ai_sapiens_sim2real ai_sapiens_sim2real.launch.py robot:=k1 command_
 | ROBOTIS의 C++ 코드가 파일을 읽고 같은 입력을 만듦 | dance1·dance2로 확인 |
 | 내보낸 ONNX가 원래 정책과 같은 출력을 냄 | 확인 |
 | MuJoCo에서 지연, 잡음, 밀기, 로봇 편차를 견딤 | 동작마다 시험 |
-| ROBOTIS의 ROS 2 프로그램에서 실행 | 하지 않음 |
+| ROBOTIS의 ROS 2 프로그램(0.8.1)이 설정과 정책을 읽음 | dance1·dance2로 확인 (x86 PC, CPU) |
+| `deploy`의 설치, 업데이트, 제거, 실패 시 되돌리기 | PC에서 빌드한 0.8.1로 확인. 실제 K1의 SSH와 컨테이너에서는 하지 않음 |
+| ROBOTIS의 ROS 2 프로그램으로 동작 실행 | 하지 않음 |
 | 실제 K1에서 실행 | 하지 않음 |
