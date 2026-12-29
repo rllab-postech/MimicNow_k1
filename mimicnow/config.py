@@ -13,6 +13,7 @@ def build_parser():
     p.add_argument("--checkpoint_seconds", type=float, nargs='*', default=[], help='Process times [s] at which to also save at_XXXXs.pt (+ _live)')
     p.add_argument("--log_every", type=int, default=50)
     # Benchmark and data
+    p.add_argument("--robot", default="g1", choices=("g1", "k1"))
     p.add_argument("--motion_dir", default='data/bones_seed/g1_50hz')
     p.add_argument("--adaptive_actor_taxonomy", default='configs/curricula/bones_seed_categories.json')
     # Feasible start states (P_init)
@@ -104,6 +105,11 @@ def build_parser():
     p.add_argument("--soap_precondition_every", type=int, default=50)
     p.add_argument("--train_term_height", type=float, default=0.25)
     p.add_argument("--train_term_tilt", type=float, default=0.8)
+    # Training reward (the evaluator always scores with the defaults)
+    p.add_argument("--reward_linvel_std", type=float, default=1.0, help="Tolerance of the body velocities [m/s]; lower asks for livelier hops")
+    p.add_argument("--reward_action_rate", type=float, default=-0.1)
+    p.add_argument("--reward_root_pos_std", type=float, default=0.3, help="Tolerance of the root position [m]")
+    p.add_argument("--root_feedback", type=float, default=0., help="Observe the horizontal offset to the reference root, up to this many metres (0: off)")
     return p
 
 

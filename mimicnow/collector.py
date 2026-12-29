@@ -16,7 +16,7 @@ import copy
 
 import torch
 
-from .mdp import unflatten_state
+from .mdp import NUM_J, unflatten_state
 
 
 class Collector:
@@ -85,7 +85,7 @@ class Collector:
                 self.pi.obs_norm.update(o[:n])
                 self.pi.goal_norm.update(g[:n])
             mean = policy(self.obs_hist, g)
-            noisy = mean + args.action_noise * self.action_noise_env * torch.randn(args.num_envs, 29, device=o.device)
+            noisy = mean + args.action_noise * self.action_noise_env * torch.randn(args.num_envs, NUM_J, device=o.device)
             stats["clamp"].append((noisy.abs() > 20).float().mean())
             a = torch.clamp(noisy, -20, 20)
             if self.search is not None:

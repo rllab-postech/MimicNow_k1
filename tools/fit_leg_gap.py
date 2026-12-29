@@ -10,7 +10,7 @@ standard deviation drawn from {0, 0.05, 0.15, 0.3} rad (the policy's deviations)
 joint limits; 220,000 more from the same distribution for validation. Network: 36 inputs (normalized angles, sin,
 cos) -> 3 x 384 SiLU -> 1, smooth-L1 loss (beta 5 mm) weighted 5x below 6 cm, AdamW with a one-cycle schedule,
 40,000 steps of 8,192. data/g1_description/leg_gap_net.pt was made with these defaults (near-contact validation error
-3.9 mm). Labelling runs on the CPU (--workers processes).
+3.9 mm). Labelling runs on the CPU (--workers processes), the fit on the GPU if present.
 """
 import argparse
 import multiprocessing as mp
@@ -23,7 +23,8 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-XML = str(ROOT / "data/g1_description/g1_29dof.xml")
+from mimicnow.robot import DESCRIPTION_DIR, JOINT_NAMES, MJCF_PATH as XML, NUM_JOINTS  # robot: MIMICNOW_ROBOT
+
 DMAX = 0.12
 RANGE = (-0.08, 0.10)
 _M = {}
@@ -66,22 +67,21 @@ def main():
     p.add_argument("--workers", type=int, default=12)
     args = p.parse_args()
     import mujoco
-    from mimicnow.kinematics import G1Kinematics
-    from mimicnow.robot import G1_JOINT_NAMES
+    from mimicnow.kinematics import RobotKinematics
     from mimicnow.self_collision import LegGapNet
     torch.manual_seed(0)
     torch.set_num_threads(8)
-    kin = G1Kinematics("cpu")
-    LEG = [i for i, n in enumerate(G1_JOINT_NAMES) if any(k in n for k in ("hip", "knee", "ankle"))]
+    kin = RobotKinematics("cpu")
+    LEG = [i for i, n in enumerate(JOINT_NAMES) if any(k in n for k in ("hip", "knee", "ankle"))]
     m = mujoco.MjModel.from_xml_path(XML)
-    adr = np.array([m.jnt_qposadr[m.joint(G1_JOINT_NAMES[i]).id] for i in LEG])
+    adr = np.array([m.jnt_qposadr[m.joint(JOINT_NAMES[i]).id] for i in LEG])
     lo, hi = kin.q_lo[LEG], kin.q_hi[LEG]
-    S = np.load(Path(args.motion_dir) / "states.npy", mmap_mode="r")  # columns 18:47 are the joint positions
+    S = np.load(Path(args.motion_dir) / "states.npy", mmap_mode="r")  # columns 18:18 + J are the joint positions
     rng = np.random.default_rng(0)
 
     def sample(n_ref, n_uni):
-        rows = np.sort(rng.choice(S.shape[0], n_ref, replace=False))
-        q = torch.tensor(np.asarray(S[rows, 18:47], np.float32))[:, LEG]
+        rows = np.sort(rng.choice(S.shape[0], n_ref, replace=n_ref > S.shape[0]))
+        q = torch.tensor(np.asarray(S[rows, 18:18 + NUM_JOINTS], np.float32))[:, LEG]
         q = q + torch.randn_like(q) * torch.tensor(rng.choice([0.0, 0.05, 0.15, 0.3], (n_ref, 1)), dtype=torch.float32)
         return torch.cat((q, lo + (hi - lo) * torch.rand(n_uni, 12))).clamp(lo, hi)
 
@@ -94,14 +94,16 @@ def main():
         Y, Yv = lab(X), lab(Xv)
     print(f"labels: {len(X):,} train, {len(Xv):,} validation in {time.time() - t0:.0f} s; "
           f"share below 3 cm {float((Y < .03).float().mean()):.3f}, below 0 {float((Y < 0).float().mean()):.3f}", flush=True)
-    net = LegGapNet()
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    X, Y, Xv, Yv = X.to(dev), Y.to(dev), Xv.to(dev), Yv.to(dev)
+    net = LegGapNet().to(dev)
     net.lo.copy_(lo)
     net.span.copy_(hi - lo)
     clip = lambda y: y.clamp(*RANGE)  # noqa: E731
     opt = torch.optim.AdamW(net.parameters(), 2e-3, weight_decay=0.)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, 3e-3, total_steps=args.steps)
     for it in range(args.steps):
-        i = torch.randint(0, len(X), (8192,))
+        i = torch.randint(0, len(X), (8192,), device=dev)
         y = clip(Y[i])
         w = 1. + 4. * (y < 0.06).float()
         loss = (w * torch.nn.functional.smooth_l1_loss(net(X[i]), y, beta=0.005, reduction="none")).mean()
@@ -121,7 +123,7 @@ def main():
         side = ((net(Xv) < 0.03) == (Yv < 0.03)).float().mean()
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"state": net.state_dict(), "leg_joints": LEG, "mean_abs_error_m": float(e.mean()),
+    torch.save({"state": net.cpu().state_dict(), "leg_joints": LEG, "mean_abs_error_m": float(e.mean()),
                 "near_contact_error_m": float(e[near].mean()), "near_contact_p99_m": float(e[near].quantile(.99)),
                 "agree_3cm": float(side), "train_samples": len(X)}, out)
     print(f"saved {out}: near-contact error {1e3 * float(e[near].mean()):.2f} mm, p99 {1e3 * float(e[near].quantile(.99)):.1f} mm, "

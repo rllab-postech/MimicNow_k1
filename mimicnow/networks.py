@@ -5,7 +5,7 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 
-from .mdp import INV_DIM, NUM_J, XI_DIM, invariant_features
+from .mdp import GOAL_DIM, INV_DIM, NUM_J, XI_DIM, invariant_features
 from .rotations import so3_exp, yaw_mat
 
 
@@ -211,7 +211,7 @@ class Policy(nn.Module):
         self.symmetric = bool(on)
         if self.symmetric and not hasattr(self, "m_obs_perm"):
             from .symmetry import Mirror
-            goal_frames = self.enc[0].in_features // 73
+            goal_frames = self.enc[0].in_features // GOAL_DIM
             m = Mirror(goal_frames, "cpu")
             dev = self.dec[-1].weight.device
             for name in ("obs_perm", "obs_sign", "goal_perm", "goal_sign", "act_perm", "act_sign"):

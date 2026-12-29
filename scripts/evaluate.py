@@ -54,21 +54,23 @@ def main():
     started = time.monotonic()
     import torch
     from isaaclab.app import launch_simulation
+    dev = 'cuda:0'
+    ck = torch.load(args.checkpoint, map_location=dev, weights_only=False)
+    os.environ['MIMICNOW_ROOT_FEEDBACK'] = str(ck['args'].get('root_feedback', 0.))
+    os.environ['MIMICNOW_ROBOT'] = ck['args'].get('robot', 'g1')  # before mimicnow.robot is imported
     import mimicnow.networks as networks
     from mimicnow import start_state
     from mimicnow.env import TrackingSim, make_sim
-    from mimicnow.kinematics import G1Kinematics
-    from mimicnow.mdp import MAX_STEP_REWARD, MDP, OBS_DIM
+    from mimicnow.kinematics import RobotKinematics
+    from mimicnow.mdp import GOAL_DIM, MAX_STEP_REWARD, MDP, OBS_DIM
     from mimicnow.motion import MotionLib
     from mimicnow.networks import Policy
     from mimicnow.robot import default_joint_pos_list
 
-    dev = 'cuda:0'
-    ck = torch.load(args.checkpoint, map_location=dev, weights_only=False)
     arch, a_ = ck['architecture'], ck['args']
     K, Hh = a_['goal_frames'], a_['hist']
     start_gap = args.start_gap if args.start_gap is not None else a_.get('start_gap', DEFAULT_START_GAP)
-    kin = G1Kinematics(dev)
+    kin = RobotKinematics(dev)
     motion = MotionLib(args.motion_dir, kin, dev, reserve_gib=4.)
     mdp = MDP(kin, motion, torch.tensor(default_joint_pos_list(), device=dev))
     order = list(range(len(motion.names)))
@@ -84,7 +86,7 @@ def main():
     networks.AMP_DTYPE = None
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
-    pi = Policy(OBS_DIM, 73 * K, hist=Hh, hidden=tuple(arch['policy_hidden']), encoder_hidden=arch.get('encoder_hidden'),
+    pi = Policy(OBS_DIM, GOAL_DIM * K, hist=Hh, hidden=tuple(arch['policy_hidden']), encoder_hidden=arch.get('encoder_hidden'),
                 action_prior=arch.get('action_prior', 'off'), action_prior_rho=arch.get('action_prior_rho', 0.)).to(dev)
     pi.load_state_dict(ck['pi'])  # a symmetric policy rebuilds its mirror structure from the state dict
     pi.eval()

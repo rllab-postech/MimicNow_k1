@@ -1,7 +1,7 @@
 """Reference motion library: the prepared BONES-SEED store (data/bones_seed/g1_50hz, tools/).
 
-``states.npy`` holds every 50 Hz reference frame of every clip as 76 float32 values (pelvis position 3,
-rotation matrix 9, world linear and angular velocity 3 + 3, joint positions 29, joint velocities 29);
+``states.npy`` holds every 50 Hz reference frame of every clip as 18 + 2 J float32 values (pelvis position 3,
+rotation matrix 9, world linear and angular velocity 3 + 3, joint positions J, joint velocities J; J = 29 for the G1);
 ``library.json`` lists the clips in store order. All frames are resident on the device; frames are
 addressed by global index, and reference body poses are computed by forward kinematics on request.
 """
@@ -14,11 +14,12 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from .robot import NUM_JOINTS
 from .rotations import mat_to_6d, yaw_mat
 
 CONTROL_DT = 0.02
 BIN_FRAMES = 50  # 1 s bins for return-based reset sampling
-STATE_WIDTH = 76
+STATE_WIDTH = 18 + 2 * NUM_JOINTS  # 76 for the G1
 
 
 class MotionLib:
@@ -32,7 +33,7 @@ class MotionLib:
             raise ValueError("Prepared motion state layout mismatch")
         self.num_frames = len(host)
         estimated_bytes = self.num_frames * (STATE_WIDTH * 4 + 12)  # int32 clip IDs, int64 reset bins
-        free, _ = torch.cuda.mem_get_info(device)
+        free = torch.cuda.mem_get_info(device)[0] if torch.device(device).type == "cuda" else float("inf")
         if free < estimated_bytes + reserve_gib * 1024**3:
             raise RuntimeError(f"Full reference needs {estimated_bytes / 1024**3:.2f} GiB plus {reserve_gib:g} GiB "
                                f"reserve; only {free / 1024**3:.2f} GiB free")
@@ -42,7 +43,7 @@ class MotionLib:
         self.root_p = self.states[:, :3]
         self.root_R = self.states[:, 3:12].reshape(-1, 3, 3)
         self.root_v, self.root_w = self.states[:, 12:15], self.states[:, 15:18]
-        self.q, self.qd = self.states[:, 18:47], self.states[:, 47:76]
+        self.q, self.qd = self.states[:, 18:18 + NUM_JOINTS], self.states[:, 18 + NUM_JOINTS:]
         self.names = [c["name"] for c in clips]
         lengths = [c["resampled_frames"] for c in clips]
         starts = np.cumsum([0] + lengths[:-1]).tolist()

@@ -129,8 +129,8 @@ def init_worker():
 
 def convert(payload, clip, output):
     import numpy as np
-    from mimicnow.robot import G1_JOINT_NAMES
-    decoded = decode_csv(payload, G1_JOINT_NAMES)
+    from mimicnow.robot import JOINT_NAMES
+    decoded = decode_csv(payload, JOINT_NAMES)
     if len(decoded[0]) != clip["source_frames"]:
         raise ValueError("Metadata frame count differs from the CSV: " + clip["filename"])
     x = resample_state(*decoded, SOURCE_FPS)

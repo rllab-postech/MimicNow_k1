@@ -1,6 +1,6 @@
 """Position-only forward kinematics of the tracked bodies for training losses.
 
-The same kinematics as ``G1Kinematics.forward`` without the velocities, batched
+The same kinematics as ``RobotKinematics.forward`` without the velocities, batched
 over the bodies of each tree depth and written as broadcast products so the compiler fuses them into a few kernels.
 """
 import torch
@@ -27,7 +27,7 @@ class BodyPositions:
         self.select = torch.tensor([0 if kin.parent[i] < 0 else 1 + order.index(i) for i in kin.tracked_idx], device=dev)
 
     def __call__(self, p, R, q):
-        """Tracked-body world positions (B, tracked, 3) from root position (B, 3), rotation (B, 3, 3), joints (B, 29)."""
+        """Tracked-body world positions (B, tracked, 3) from root position (B, 3), rotation (B, 3, 3), joints (B, J)."""
         mul = lambda a, b: (a.unsqueeze(-1) * b.unsqueeze(-3)).sum(-2)  # noqa: E731  (..., 3, 3) x (..., 3, 3)
         eye = torch.eye(3, device=q.device, dtype=q.dtype)
         Pp, Rp = p.unsqueeze(1), R.unsqueeze(1)  # (B, 1, ...): the root

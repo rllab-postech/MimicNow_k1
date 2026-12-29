@@ -1,4 +1,4 @@
-"""Left-right (sagittal-plane) mirror maps for the G1 policy inputs and actions.
+"""Left-right (sagittal-plane) mirror maps for the policy inputs and actions.
 
 Reflection y -> -y: joints swap left/right, and roll and yaw joints change sign (pitch, knee and elbow keep it);
 polar vectors in a body or heading frame negate y, angular velocities (axial vectors) negate x and z, and a
@@ -8,15 +8,15 @@ pi(M o, M g) = M pi(o, g), so a clip and its mirror twin share their skill.
 """
 import torch
 
-from .mdp import NUM_J, OBS_DIM
-from .robot import G1_JOINT_NAMES
+from .mdp import GOAL_DIM, NUM_J, OBS_DIM
+from .robot import JOINT_NAMES
 
 
 def _joint_maps():
     perm, sign = [], []
-    for name in G1_JOINT_NAMES:
+    for name in JOINT_NAMES:
         other = name.replace("left_", "@").replace("right_", "left_").replace("@", "right_")
-        perm.append(G1_JOINT_NAMES.index(other))
+        perm.append(JOINT_NAMES.index(other))
         sign.append(-1. if ("_roll_" in name or "_yaw_" in name) else 1.)
     return perm, sign
 
@@ -34,13 +34,17 @@ class Mirror:
         J = list(range(NUM_J))
         jp = lambda off: [off + JOINT_PERM[i] for i in J]  # noqa: E731
         js = list(JOINT_SIGN)
-        # Observation: q - q0 (29), qd (29), body angular velocity (3), body gravity (3), previous action (29), rel rot (6).
-        obs_perm = jp(0) + jp(29) + [58, 59, 60] + [61, 62, 63] + jp(64) + list(range(93, 99))
+        # Observation: q - q0 (J), qd (J), body angular velocity (3), body gravity (3), previous action (J), rel rot (6).
+        N = NUM_J
+        obs_perm = jp(0) + jp(N) + list(range(2 * N, 2 * N + 6)) + jp(2 * N + 6) + list(range(3 * N + 6, 3 * N + 12))
         obs_sign = js + js + list(AXIAL) + list(VEC) + js + list(ROT6)
-        # Goal frame: dp (3), rot (6), v (3), w (3), q (29), qd * 0.1 (29).
-        g_perm = [0, 1, 2] + list(range(3, 9)) + [9, 10, 11] + [12, 13, 14] + jp(15) + jp(44)
+        # Goal frame: dp (3), rot (6), v (3), w (3), q (J), qd * 0.1 (J).
+        g_perm = [0, 1, 2] + list(range(3, 9)) + [9, 10, 11] + [12, 13, 14] + jp(15) + jp(15 + N)
         g_sign = list(VEC) + list(ROT6) + list(VEC) + list(AXIAL) + js + js
-        assert len(obs_perm) == OBS_DIM and len(g_perm) == 73
+        if OBS_DIM > len(obs_perm):  # root position feedback (3)
+            obs_perm += list(range(3 * N + 12, 3 * N + 15))
+            obs_sign += list(VEC)
+        assert len(obs_perm) == OBS_DIM and len(g_perm) == GOAL_DIM
         G = len(g_perm)
         goal_perm = [k * G + i for k in range(goal_frames) for i in g_perm]
         t = lambda x, dt=torch.long: torch.tensor(x, device=device, dtype=dt)  # noqa: E731

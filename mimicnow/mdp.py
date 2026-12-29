@@ -8,27 +8,36 @@ velocities are computed by forward kinematics at the requested frames only.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 
 import torch
 
-from .kinematics import G1Kinematics
+from .kinematics import RobotKinematics
 from .motion import CONTROL_DT, MotionLib
+from .robot import NUM_JOINTS, TRACKED_BODIES
 from .rotations import mat_to_6d, mat_to_quat, quat_to_mat, rot_angle_sq, yaw_mat
 
-STATE_DIM = 71
-OBS_DIM = 29 + 29 + 3 + 3 + 29 + 6
-XI_DIM = 33
-NUM_J = 29
+NUM_J = NUM_JOINTS
+STATE_DIM = 13 + 2 * NUM_J  # position 3, quaternion 4, velocities 3 + 3, joints
+# Root position feedback (off in the paper): the horizontal offset to the reference root, in the body frame (it has no
+# jump when the robot bends over, unlike a heading frame) and limited to this length [m], is appended to the observation, so
+# the policy can correct its drift. Needs a position estimate on a real robot. Read once, at import, like MIMICNOW_ROBOT.
+ROOT_FEEDBACK = float(os.environ.get("MIMICNOW_ROOT_FEEDBACK", "0"))
+OBS_DIM = 3 * NUM_J + 3 + 3 + 6 + (3 if ROOT_FEEDBACK else 0)
+XI_DIM = 1 + NUM_J + 3  # friction, joint offsets, torso com offset
+XI_COM = 1 + NUM_J  # first column of the torso com offset
+GOAL_DIM = 15 + 2 * NUM_J  # features of one goal frame (motion.goal)
 
 # Table A.1 sensor noise (uniform half-widths), plus the reference-relative orientation
 OBS_NOISE = torch.cat(
     (
-        torch.full((29,), 0.01),
-        torch.full((29,), 0.5),
+        torch.full((NUM_J,), 0.01),
+        torch.full((NUM_J,), 0.5),
         torch.full((3,), 0.2),
         torch.full((3,), 0.05),
-        torch.zeros(29),
+        torch.zeros(NUM_J),
         torch.full((6,), 0.05),
+        torch.full((OBS_DIM - 3 * NUM_J - 12,), 0.02),
     )
 )
 MAX_STEP_REWARD = (4 * 1.0 + 2 * 0.5) * CONTROL_DT
@@ -55,7 +64,7 @@ def flatten_state(S) -> torch.Tensor:
 
 
 def unflatten_state(x: torch.Tensor):
-    return x[..., 0:3], quat_to_mat(x[..., 3:7]), x[..., 7:10], x[..., 10:13], x[..., 13:42], x[..., 42:71]
+    return x[..., 0:3], quat_to_mat(x[..., 3:7]), x[..., 7:10], x[..., 10:13], x[..., 13:13 + NUM_J], x[..., 13 + NUM_J:STATE_DIM]
 
 
 def invariant_features(S) -> torch.Tensor:
@@ -76,11 +85,11 @@ def invariant_features(S) -> torch.Tensor:
     )
 
 
-INV_DIM = 1 + 6 + 3 + 3 + 29 + 29
+INV_DIM = 1 + 6 + 3 + 3 + 2 * NUM_J
 
 
 class MDP:
-    def __init__(self, kin: G1Kinematics, motion: MotionLib, default_q: torch.Tensor, cfg: RewardCfg = RewardCfg()):
+    def __init__(self, kin: RobotKinematics, motion: MotionLib, default_q: torch.Tensor, cfg: RewardCfg = RewardCfg()):
         self.kin, self.motion, self.cfg = kin, motion, cfg
         self.default_q = default_q
         mid, half = (kin.q_lo + kin.q_hi) / 2, (kin.q_hi - kin.q_lo) / 2
@@ -93,10 +102,15 @@ class MDP:
         """Noise-free proprioceptive observation (+ reference-relative root orientation)."""
         p, R, v, w, q, qd = S
         Rt = R.transpose(-1, -2)
-        dq0 = xi[..., 1:30]
+        dq0 = xi[..., 1:XI_COM]
         g_b = -R[..., 2, :]  # R^T (0,0,-1)
         rel = mat_to_6d(Rt @ self.motion.root_R[f])
-        return torch.cat((q - self.default_q - dq0, qd, (Rt @ w.unsqueeze(-1)).squeeze(-1), g_b, a_prev, rel), -1)
+        o = (q - self.default_q - dq0, qd, (Rt @ w.unsqueeze(-1)).squeeze(-1), g_b, a_prev, rel)
+        if ROOT_FEEDBACK:
+            e = (self.motion.root_p[f] - p)[..., :2]
+            e = e * (ROOT_FEEDBACK / torch.sqrt((e**2).sum(-1, keepdim=True) + 1e-8)).clamp(max=1.)
+            o += ((R[..., :2, :] * e.unsqueeze(-1)).sum(-2),)  # R^T (e_x, e_y, 0)
+        return torch.cat(o, -1)
 
     def add_noise(self, o: torch.Tensor) -> torch.Tensor:
         return o + (2 * torch.rand_like(o) - 1) * self.obs_noise
@@ -176,8 +190,8 @@ class MDP:
         return torch.cat((invariant_features(S), m.q[f] - q, e_body, e_root, rel, xi), -1)
 
 
-CRITIC_EXTRA = 29 + 14 * 3 + 3 + 6 + XI_DIM
+CRITIC_EXTRA = NUM_J + len(TRACKED_BODIES) * 3 + 3 + 6 + XI_DIM
 
 
 def normalize_xi(xi: torch.Tensor) -> torch.Tensor:
-    return torch.cat(((xi[..., :1] - 0.75) / 0.45, xi[..., 1:30] / 0.01, xi[..., 30:33] / 0.05), -1)
+    return torch.cat(((xi[..., :1] - 0.75) / 0.45, xi[..., 1:XI_COM] / 0.01, xi[..., XI_COM:] / 0.05), -1)

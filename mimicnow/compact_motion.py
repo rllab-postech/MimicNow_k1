@@ -8,6 +8,7 @@ float32. The evaluator builds the float32 library.
 import torch
 
 from .motion import MotionLib
+from .robot import NUM_JOINTS
 
 
 class HalfField:
@@ -70,7 +71,7 @@ class CompactMotionLib(MotionLib):
         self.states = None
         self.root_R = HalfField(half[:, 0:9], (3, 3))
         self.root_v, self.root_w = HalfField(half[:, 9:12], (3,)), HalfField(half[:, 12:15], (3,))
-        self.q, self.qd = HalfField(half[:, 15:44], (29,)), HalfField(half[:, 44:73], (29,))
+        self.q, self.qd = HalfField(half[:, 15:15 + NUM_JOINTS], (NUM_JOINTS,)), HalfField(half[:, 15 + NUM_JOINTS:], (NUM_JOINTS,))
         torch.cuda.empty_cache()
 
 

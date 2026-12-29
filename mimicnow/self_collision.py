@@ -15,8 +15,8 @@ import torch
 
 def _load_gap_net(name):
     """Checkpoint of a fitted gap network of the robot's collision geometry (data/g1_description)."""
-    from .robot import DATA_DIR
-    return torch.load(os.path.join(DATA_DIR, "g1_description", name), map_location="cpu", weights_only=False)
+    from .robot import DESCRIPTION_DIR
+    return torch.load(os.path.join(DESCRIPTION_DIR, name), map_location="cpu", weights_only=False)
 
 
 class LegClearance:
@@ -30,8 +30,8 @@ class LegClearance:
 
     def __init__(self, device, margin=0.03, weight=1.0, amp_dtype=torch.bfloat16):
         from .mdp import MAX_STEP_REWARD
-        from .robot import G1_JOINT_NAMES
-        self.leg_joints = torch.tensor([i for i, n in enumerate(G1_JOINT_NAMES) if any(k in n for k in ("hip", "knee", "ankle"))],
+        from .robot import JOINT_NAMES
+        self.leg_joints = torch.tensor([i for i, n in enumerate(JOINT_NAMES) if any(k in n for k in ("hip", "knee", "ankle"))],
                                        device=device)
         ck = _load_gap_net("leg_gap_net.pt")
         self.net = LegGapNet().to(device)
@@ -82,15 +82,16 @@ class LegGapNet(torch.nn.Module):
 
 
 class BodyGapNet(torch.nn.Module):
-    """Joint angles (29) -> gap [m] of each collidable body pair (fitted to the exact geometry on [-0.08, 0.10] m).
+    """Joint angles (J) -> gap [m] of each collidable body pair (fitted to the exact geometry on [-0.08, 0.10] m).
     `pairs` (P, 2) are body indices in kin.body_names order."""
 
     def __init__(self, n_pairs, width=512):
         super().__init__()
-        self.register_buffer("lo", torch.zeros(29))
-        self.register_buffer("span", torch.ones(29))
+        from .robot import NUM_JOINTS
+        self.register_buffer("lo", torch.zeros(NUM_JOINTS))
+        self.register_buffer("span", torch.ones(NUM_JOINTS))
         self.register_buffer("pairs", torch.zeros(n_pairs, 2, dtype=torch.long))
-        self.net = torch.nn.Sequential(torch.nn.Linear(87, width), torch.nn.SiLU(), torch.nn.Linear(width, width), torch.nn.SiLU(),
+        self.net = torch.nn.Sequential(torch.nn.Linear(3 * NUM_JOINTS, width), torch.nn.SiLU(), torch.nn.Linear(width, width), torch.nn.SiLU(),
                                        torch.nn.Linear(width, width), torch.nn.SiLU(), torch.nn.Linear(width, n_pairs))
 
     def forward(self, q):

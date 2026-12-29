@@ -27,7 +27,8 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-XML = str(ROOT / "data/g1_description/g1_29dof.xml")
+from mimicnow.robot import DESCRIPTION_DIR, JOINT_NAMES, MJCF_PATH as XML, NUM_JOINTS  # robot: MIMICNOW_ROBOT
+
 DMAX = 0.10
 RANGE = (-0.08, 0.10)
 _M = {}
@@ -75,32 +76,31 @@ def main():
     p.add_argument("--workers", type=int, default=22)
     args = p.parse_args()
     import mujoco
-    from mimicnow.kinematics import G1Kinematics
-    from mimicnow.robot import G1_JOINT_NAMES
+    from mimicnow.kinematics import RobotKinematics
     from mimicnow.self_collision import BodyGapNet
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     torch.manual_seed(0)
-    kin = G1Kinematics("cpu")
+    kin = RobotKinematics("cpu")
     m = mujoco.MjModel.from_xml_path(XML)
-    adr = np.array([m.jnt_qposadr[m.joint(n).id] for n in G1_JOINT_NAMES])
-    pair_names = [tuple(x) for x in json.loads((ROOT / "data/g1_description/collision_pairs.json").read_text())["pairs"]]
-    S = np.load(Path(args.motion_dir) / "states.npy", mmap_mode="r")  # columns 18:47 are the joint positions
+    adr = np.array([m.jnt_qposadr[m.joint(n).id] for n in JOINT_NAMES])
+    pair_names = [tuple(x) for x in json.loads((Path(DESCRIPTION_DIR) / "collision_pairs.json").read_text())["pairs"]]
+    S = np.load(Path(args.motion_dir) / "states.npy", mmap_mode="r")  # columns 18:18 + J are the joint positions
     rng = np.random.default_rng(0)
     lo, hi = kin.q_lo, kin.q_hi
 
     def sample(n_ref, n_uni):
-        rows = np.sort(rng.choice(S.shape[0], n_ref, replace=False))
-        q = torch.tensor(np.asarray(S[rows, 18:47], np.float32))
+        rows = np.sort(rng.choice(S.shape[0], n_ref, replace=n_ref > S.shape[0]))
+        q = torch.tensor(np.asarray(S[rows, 18:18 + NUM_JOINTS], np.float32))
         q = q + torch.randn_like(q) * torch.tensor(rng.choice([0.0, 0.05, 0.1, 0.2], (n_ref, 1)), dtype=torch.float32)
-        return torch.cat((q, lo + (hi - lo) * torch.rand(n_uni, 29))).clamp(lo, hi)
+        return torch.cat((q, lo + (hi - lo) * torch.rand(n_uni, NUM_JOINTS))).clamp(lo, hi)
 
     t0 = time.time()
     with mp.Pool(args.workers, initializer=_init, initargs=(pair_names,)) as pool:
         def lab(Z, n=440):
             chunks = np.array_split(Z.numpy().astype(np.float64), n)
             return torch.tensor(np.concatenate(pool.map(_labels, [(c, adr) for c in chunks])))
-        rows = np.sort(rng.choice(S.shape[0], 300_000, replace=False))
-        g0 = lab(torch.tensor(np.asarray(S[rows, 18:47], np.float32)))
+        rows = np.sort(rng.choice(S.shape[0], min(300_000, S.shape[0]), replace=False))
+        g0 = lab(torch.tensor(np.asarray(S[rows, 18:18 + NUM_JOINTS], np.float32)))
         keep = (g0.amin(0) < 0.099).nonzero().flatten()
         print(f"{len(pair_names)} collidable body pairs, {len(keep)} come within 10 cm in the store "
               f"({int((g0.amin(0) < 0).sum())} overlap somewhere; {time.time() - t0:.0f} s)", flush=True)

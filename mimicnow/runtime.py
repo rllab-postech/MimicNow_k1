@@ -77,13 +77,14 @@ def save_evaluation(path, pi, args, clock, iteration, sim_steps, policy_source):
     ``checkpoint_type``, ``policy_source`` and ``iteration``. Returns the checkpoint's timing."""
     import torch
     path = Path(path)
+    from .mdp import OBS_DIM
     started = time.monotonic()
     torch.cuda.synchronize()
     ck = {
         "checkpoint_type": "evaluation", "format_version": 1, "policy_source": policy_source,
         "pi": pi.state_dict(), "args": vars(args),
         "architecture": {"policy_hidden": args.policy_hidden, "hist": args.hist, "goal_frames": args.goal_frames,
-                         "obs_dim": 99, "z_dim": 32, "action_prior": args.action_prior,
+                         "robot": args.robot, "obs_dim": OBS_DIM, "z_dim": 32, "action_prior": args.action_prior,
                          "action_prior_rho": args.action_prior_rho},
         "seed": args.seed, "iteration": iteration,
         "sim_steps": sim_steps,

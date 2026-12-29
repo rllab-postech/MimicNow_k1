@@ -15,6 +15,7 @@ the dynamics around the policy's actions where it fails, and from the evaluator'
 """
 import torch
 
+from .mdp import NUM_J, XI_COM
 from .rotations import mat_to_quat
 
 
@@ -39,14 +40,14 @@ class LocalSearch:
         # Every variant of a group shares its physics with the group's variant 0; opening groups use the
         # evaluator's nominal friction and centre of mass.
         lead = self.ids[self.group_of * variants]
-        applied = env.xi[self.ids, 30:33].clone()  # torso centre-of-mass offsets applied at construction
+        applied = env.xi[self.ids, XI_COM:].clone()  # torso centre-of-mass offsets applied at construction
         com = robot.data.body_com_pose_b.torch[:, env.torso_id, :3].clone()
         target = torch.where(self.opening[:, None], com[self.ids] - applied, com[lead])
         robot.set_coms_index(coms=target.unsqueeze(1), body_ids=[env.torso_id], env_ids=self.ids)
-        env.xi[self.ids, 30:33] = torch.where(self.opening[:, None], torch.zeros_like(applied), env.xi[lead, 30:33])
+        env.xi[self.ids, XI_COM:] = torch.where(self.opening[:, None], torch.zeros_like(applied), env.xi[lead, XI_COM:])
         env.xi[self.ids, 0] = torch.where(self.opening, torch.ones_like(env.xi[self.ids, 0]), env.xi[lead, 0])
         env._apply_friction()
-        self.delta = torch.zeros(groups * variants, 29, device=dev)
+        self.delta = torch.zeros(groups * variants, NUM_J, device=dev)
 
     @torch.no_grad()
     def start_round(self, obs_hist=None):
@@ -87,7 +88,7 @@ class LocalSearch:
             env.f[ids_open] = f0
             env.ep_step[ids_open] = 0
             env.a_prev[ids_open] = 0.
-            env.xi[ids_open, 1:30] = 0.
+            env.xi[ids_open, 1:XI_COM] = 0.
         if len(mid_rows):
             s = src[gid[mid_rows] - self.n_open]
             pose = robot.data.root_link_pose_w.torch[s].clone()
@@ -99,9 +100,9 @@ class LocalSearch:
             robot.write_joint_velocity_to_sim_index(velocity=robot.data.joint_vel.torch[s].clone(), env_ids=ids_mid)
             env.f[ids_mid] = env.f[s]
             env.a_prev[ids_mid] = env.a_prev[s]
-            env.xi[ids_mid, 1:30] = env.xi[s, 1:30]
+            env.xi[ids_mid, 1:XI_COM] = env.xi[s, 1:XI_COM]
             env.ep_step[ids_mid] = 0  # a fresh episode: replay histories do not reach back across the anchor jump
-        self.delta = self.sigma * torch.randn(G * K, 29, device=dev) * (self.variant_of > 0).float()[:, None]
+        self.delta = self.sigma * torch.randn(G * K, NUM_J, device=dev) * (self.variant_of > 0).float()[:, None]
         self.t = 0
 
     @torch.no_grad()

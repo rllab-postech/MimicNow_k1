@@ -10,10 +10,10 @@ import os
 
 import torch
 
-from .robot import DATA_DIR, G1_JOINT_NAMES
+from .robot import DESCRIPTION_DIR, JOINT_NAMES
 from .self_collision import LegGapNet
 
-LEG_GAP_NET = os.path.join(DATA_DIR, "g1_description", "leg_gap_net.pt")
+LEG_GAP_NET = os.path.join(DESCRIPTION_DIR, "leg_gap_net.pt")
 
 
 class LegSeparator:
@@ -22,13 +22,13 @@ class LegSeparator:
         self.net = LegGapNet().to(device)
         self.net.load_state_dict(ck["state"])
         self.net.requires_grad_(False)
-        self.leg = torch.tensor([i for i, n in enumerate(G1_JOINT_NAMES) if any(k in n for k in ("hip", "knee", "ankle"))], device=device)
+        self.leg = torch.tensor([i for i, n in enumerate(JOINT_NAMES) if any(k in n for k in ("hip", "knee", "ankle"))], device=device)
         self.lo, self.hi = kin.q_lo[self.leg], kin.q_hi[self.leg]
         self.gap, self.steps = float(gap), steps
 
     @torch.no_grad()
     def __call__(self, q):
-        """q (n, 29) -> q with the legs at least `gap` apart, and the mask of rows that were moved."""
+        """q (n, J) -> q with the legs at least `gap` apart, and the mask of rows that were moved."""
         x = q[:, self.leg].float().clone()
         g0, _ = self.net.value_and_grad(x)
         moved = g0 < self.gap

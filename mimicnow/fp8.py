@@ -108,8 +108,16 @@ def prepare(module=None):
             layer.prepare()
 
 
+def supported():
+    """FP8 GEMMs need compute capability 8.9 (Ada, Hopper) or newer; older GPUs keep every layer in bf16."""
+    return torch.cuda.is_available() and torch.cuda.get_device_capability() >= (8, 9)
+
+
 def convert(module):
-    """Switch eligible nn.Linear layers of ``module`` to FP8Linear in place; returns the count."""
+    """Switch eligible nn.Linear layers of ``module`` to FP8Linear in place (none without hardware FP8); returns the
+    count."""
+    if not supported():
+        return 0
     count = 0
     for layer in module.modules():
         if type(layer) is nn.Linear and layer.in_features % 16 == 0 and layer.out_features % 16 == 0:

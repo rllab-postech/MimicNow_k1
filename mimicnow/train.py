@@ -27,6 +27,8 @@ from isaaclab.app import add_launcher_args, launch_simulation
 from mimicnow.config import parse_args
 
 args = parse_args(extend=add_launcher_args)
+os.environ["MIMICNOW_ROOT_FEEDBACK"] = str(args.root_feedback)
+os.environ["MIMICNOW_ROBOT"] = args.robot  # before mimicnow.robot is imported: it fixes the state and action sizes
 # Kernel choices by fixed heuristics, never by timing: the same compiled code on every run and machine.
 import torch._inductor.config as inductor_config
 inductor_config.max_autotune = inductor_config.max_autotune_gemm = False
@@ -47,9 +49,9 @@ from mimicnow.collector import Collector
 from mimicnow.compact_motion import CompactMotionLib
 from mimicnow.env import make_sim
 from mimicnow.failure_segment_reset import reference_rarity
-from mimicnow.kinematics import G1Kinematics
+from mimicnow.kinematics import RobotKinematics
 from mimicnow.local_search import LocalSearch
-from mimicnow.mdp import CRITIC_EXTRA, INV_DIM, MDP, OBS_DIM, RewardCfg
+from mimicnow.mdp import CRITIC_EXTRA, GOAL_DIM, INV_DIM, MDP, OBS_DIM, RewardCfg
 from mimicnow.networks import Policy, RunningNorm, TwinCritic, WorldModel
 from mimicnow.policy_average import PolicyAverage
 from mimicnow.replay_archive import ReplayArchive
@@ -89,10 +91,12 @@ dev = "cuda:0"
 K, H = args.goal_frames, args.imagination_steps
 
 # ---- reference library, MDP and networks -----------------------------------------------------------------------------
-kin = G1Kinematics(dev)
+kin = RobotKinematics(dev)
 # training only: the reference is kept in float16 (root position float32); the evaluator loads float32
 motion = CompactMotionLib.from_dir(args.motion_dir, kin, dev)
-train_cfg = RewardCfg(term_height=args.train_term_height, term_tilt=args.train_term_tilt)
+train_cfg = RewardCfg(term_height=args.train_term_height, term_tilt=args.train_term_tilt,
+                      body_linvel_std=args.reward_linvel_std, w_action_rate=args.reward_action_rate,
+                      root_pos_std=args.reward_root_pos_std)
 mdp = MDP(kin, motion, torch.tensor(default_joint_pos_list(), device=dev), cfg=train_cfg)
 if not bool((motion.clip_len > H).any()):
     raise ValueError("Motion library has no valid imagination horizon")
@@ -102,11 +106,11 @@ wm = WorldModel(hidden=tuple(args.wm_hidden), semi_implicit=args.wm_semi_implici
 if args.fp8:
     fp8.compile_quantization()
 print(f"FP8 world-model layers: {fp8.convert(wm) if args.fp8 else 0}", flush=True)
-pi = Policy(OBS_DIM, 73 * K, hist=args.hist, hidden=tuple(args.policy_hidden),
+pi = Policy(OBS_DIM, GOAL_DIM * K, hist=args.hist, hidden=tuple(args.policy_hidden),
             action_prior=args.action_prior, action_prior_rho=args.action_prior_rho).to(dev)
 pi.set_symmetric(True)  # left-right symmetric by construction: one network, mirrored second pass
 print(f"FP8 policy layers (actor update): {fp8.convert(pi) if args.fp8 else 0}", flush=True)
-critic = TwinCritic(INV_DIM + CRITIC_EXTRA + 73 * K, args.critic_smoothness).to(dev)
+critic = TwinCritic(INV_DIM + CRITIC_EXTRA + GOAL_DIM * K, args.critic_smoothness).to(dev)
 for module in (wm, pi, critic):
     for norm in module.modules():
         if isinstance(norm, RunningNorm):

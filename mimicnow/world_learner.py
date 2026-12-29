@@ -7,11 +7,11 @@ error (forward kinematics of the predicted against the true states).
 import torch
 import torch.nn as nn
 
-from .mdp import normalize_xi, unflatten_state
+from .mdp import NUM_J, normalize_xi, unflatten_state
 from .world_graph import WorldGraph
 
 # Per-component floors on the error normalization (pos, rot, lin vel, ang vel, q, qd increments).
-ERROR_FLOOR = (3e-3,) * 3 + (5e-3,) * 3 + (2e-2,) * 3 + (5e-2,) * 3 + (3e-3,) * 29 + (5e-2,) * 29
+ERROR_FLOOR = (3e-3,) * 3 + (5e-3,) * 3 + (2e-2,) * 3 + (5e-2,) * 3 + (3e-3,) * NUM_J + (5e-2,) * NUM_J
 
 
 class WorldModelLearner:
