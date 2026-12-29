@@ -10,6 +10,7 @@
 | arms corrected | `fit_arms.py` | `.venv` |
 | height of hops | `measure_jumps.py` | `.venv` |
 | training data | `../prepare_k1.py` | `.venv` |
+| the same motion as .npz and .csv of ROBOTIS's cyclo_lab (folder `robotis/`), for training with its own methods | `../motion_to_npz.py` | `.venv` |
 
 Look at `data/k1_motions/my_dance/my_dance_preview.mp4` before training. Best input: a fixed camera, the whole body in view all
 the time, one person (the largest one is taken), of any length: long

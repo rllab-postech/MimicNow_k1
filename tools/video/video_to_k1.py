@@ -271,6 +271,7 @@ def main():
             out,
         ],
     )
+    run("write ROBOTIS's motion files", [sys.executable, ROOT / "tools/motion_to_npz.py", out, "--out-dir", out / "robotis"])
     print(f"preview: {out / (csv.stem + '_preview.mp4')}\nconfig:  {config}")
 
 
