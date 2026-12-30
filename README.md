@@ -99,7 +99,9 @@ One training run each on an RTX A6000, evaluated in simulation over the whole mo
 The two motions from videos were trained with `--know-position`. As for the real robot (without it, with the
 speed limit and the arm clearance), the gymnastics score 0.913: no fall in the MuJoCo test, arms never touch the body, 32 of 32 hops, 6 of 6 runs finished in ROBOTIS's complete robot stack in simulation, but 0.4 to 1.3 m of drift. The group dance
 scores 0.908: the same tests passed, 6 of 6 runs finished, no arm contact and 0.4 to 0.9 m of drift, after its kneeling was turned into a lunge; it leaves out one full spin
-of the original. Test both on the gantry only after the short dances.
+of the original. A taekwondo form (Taegeuk 1, 1 min 16 s) with two front kicks,
+trained only this way, scores 0.896: the same tests passed, 6 of 6 runs finished, the ankle reaches 1.28 of 1.32 m in the kicks, 0.2 to 0.9 m of drift; it shuffles its feet in two of the
+stances. Test all three on the gantry only after the short dances, with 2 m of free floor on every side.
 
 **Compared with BlinkMimic**, one of the methods that ROBOTIS ships for the K1 in [cyclo_lab](https://github.com/ROBOTIS-GIT/cyclo_lab) (commit fa320af), after the same 30 minutes on the
 same GPU and scored by one script:
@@ -126,7 +128,7 @@ Distance from where the K1 should be at the end of the motion:
 
 Known limits: the ankles track worst (5 to 7 cm). Hops reach about 40% of the person's height. The odometer was tested only on the two motions it
 was trained on, and assumes a flat floor, a known start and an IMU heading without drift.
-The two source videos, their motions and their policies are not included, because the videos are not ours to share.
+The source videos, their motions and their policies are not included, because the videos are not ours to share.
 
 ## How it works
 
