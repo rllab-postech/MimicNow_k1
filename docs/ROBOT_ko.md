@@ -36,8 +36,10 @@ python3 k1.py export my_dance
 | 명령 지연 | 10, 20, 30 ms |
 | 센서 잡음, 모터 세기, 무게, 미끄러운 바닥 | 로봇마다 다르게 |
 | 밀기 | 3초마다 초속 0.5 m |
-| 전부 한꺼번에 | 48대 |
+| 전부 한꺼번에 | 위의 것을 조금씩 모두 |
 | 로봇의 한계 | 모터의 토크와 속도 한계, 소프트웨어가 멈추는 조건 |
+
+춤처럼 30초보다 짧은 동작은 로봇 146대, 2분이 넘는 동작은 37대로 시험합니다. CPU 코어를 나눠 쓰며, 32스레드 PC에서 춤은 10초 남짓, 4분 41초짜리 체조는 3분쯤 걸립니다(영상 제작 제외).
 
 **`All robots finished.`가 나오지 않으면 로봇에 올리지 마세요.** 결과는 내보낸 폴더의 `test_*.json`과 `test_*.mp4`에 남습니다. 화면에 나오는 다음 값도 확인하세요.
 
@@ -111,20 +113,18 @@ cd ~/ros2_ws && colcon build --symlink-install --packages-select ai_sapiens_sim2
 
 ### 3-1. 미리 만든 춤 묶음
 
-dance1·dance2는 바로 설치할 수 있게 묶어 [Releases](https://github.com/rllab-postech/MimicNow_k1/releases)에 올려 두었습니다. 이 묶음에는 `deploy.py`가 없습니다. 인터넷이 되는 K1에서 아래처럼 받아 설치한 뒤, 위의 "손으로 설치하기"에 있는 빌드 명령을 컨테이너 안에서 실행하세요.
+dance1·dance2는 바로 설치할 수 있게 묶어 [Releases](https://github.com/rllab-postech/MimicNow_k1/releases)에 올려 두었습니다. 이 저장소가 없어도 됩니다. 로봇과 연결된 컴퓨터(맥도 됨)에서:
 
 ```bash
-curl -LO https://github.com/rllab-postech/MimicNow_k1/releases/download/k1-robot-dance-v0.1/k1_robot_dance.tar.gz
+curl -LO https://github.com/rllab-postech/MimicNow_k1/releases/download/k1-robot-dance-v0.2/k1_robot_dance.tar.gz
 tar xzf k1_robot_dance.tar.gz
-python3 k1_robot_dance/install.py /data/ai_sapiens rllab_dance
+python3 k1_robot_dance/deploy.py --host root@k1-SERIAL.local --check    # 준비됐는지 보기만 함
+python3 k1_robot_dance/deploy.py --host root@k1-SERIAL.local            # 설치
 ```
 
-| | 묶음 v0.1 | 저장소의 새 정책 (`k1.py export dance`) |
-|---|---|---|
-| dance1 몸 위치 오차 | 2.4 cm | 2.0 cm |
-| dance1 무릎 속도 (모터 한계 대비) | 85% | 80% |
+위에서 설명한 `deploy`와 같습니다. 저장소에서 `python3 k1.py export dance`로 만드는 것과 같은 정책입니다. 이전 묶음 v0.1을 설치했다면 새것이 대신합니다.
 
-**처음 시험할 때는 dance2가 가장 여유 있습니다** (무릎 속도 70%). 둘은 이름과 번호가 같아서 함께 설치되지 않고, 나중에 설치한 것이 앞의 것을 대신합니다.
+**처음 시험할 때는 dance2가 가장 여유 있습니다** (무릎 속도가 모터 한계의 70%, dance1은 80%).
 
 ## 4. 움직이지 않고 확인하기
 
@@ -167,7 +167,7 @@ ros2 launch ai_sapiens_sim2real ai_sapiens_sim2real.launch.py robot:=k1 command_
 
 | | |
 |---|---|
-| 입력을 만드는 방식이 ROBOTIS의 공식 시험 데이터와 같음 | 확인 (차이 백만분의 1 수준) |
+| 입력을 만드는 방식이 ROBOTIS의 공식 시험 데이터와 같음 | 확인. 코드를 올릴 때마다 GitHub에서 자동으로 다시 검사 |
 | ROBOTIS의 C++ 코드가 파일을 읽고 같은 입력을 만듦 | dance1·dance2로 확인 |
 | 내보낸 ONNX가 원래 정책과 같은 출력을 냄 | 확인 |
 | MuJoCo에서 지연, 잡음, 밀기, 로봇 편차를 견딤 | 동작마다 시험 |

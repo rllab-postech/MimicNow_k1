@@ -2,11 +2,13 @@
 """Video of a K1 policy in the evaluator's simulator, next to the reference motion.
 
     .venv/bin/python scripts/record_video.py --checkpoint runs/<run>/final.pt --out-dir runs/<run>/videos
+    .venv/bin/python scripts/record_video.py --saved --out-dir runs/<run>/videos
     .venv/bin/python scripts/record_video.py --untrained --device cpu --out-dir runs/untrained_k1
     .venv/bin/python scripts/record_video.py --preview --motion-dir data/k1_motions/<name> --source-video clip.mp4 --out-dir DIR
 
 Every clip is simulated once from its first frame, with the evaluator's physics and protocol (scripts/evaluate.py);
---untrained applies only the PD action that follows the reference (the policy's prior, no network). The simulation is
+--saved renders the <clip>.npz files that are already in --out-dir (from scripts/evaluate.py --states-dir or an earlier
+recording) without a simulation; --untrained applies only the PD action that follows the reference (the policy's prior, no network). The simulation is
 not stopped at a failure: the frame at which the evaluator would have failed the clip is written on the video. States
 are saved to <clip>.npz, videos (left: reference, right: simulation) to <clip>.mp4. --source-video adds the video a single
 motion was extracted from as the first panel; --preview shows the reference motion only, without any simulation.
@@ -245,6 +247,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--checkpoint")
+    source.add_argument("--saved", action="store_true")
     source.add_argument("--untrained", action="store_true")
     source.add_argument("--preview", action="store_true")
     p.add_argument("--source-video", help="Video the (single) motion was extracted from")
@@ -286,9 +289,18 @@ def main():
             )
             print(path)
         return
-    label = args.label or ("UNTRAINED (reference PD only)" if args.untrained else f"MimicNow {Path(args.checkpoint).stem}")
-    for name, (reference, simulated, failed) in simulate(args).items():
-        np.savez(out / f"{name}.npz", reference=reference, simulated=simulated, failed_step=-1 if failed is None else failed)
+    label = args.label or ("UNTRAINED (reference PD only)" if args.untrained else f"MimicNow {Path(args.checkpoint or 'final').stem}")
+    if args.saved:
+        os.environ["MIMICNOW_ROBOT"] = "k1"
+        clips = {f.stem: np.load(f) for f in sorted(out.glob("*.npz")) if not args.clips or f.stem in args.clips}
+        if not clips:
+            raise SystemExit(f"No saved states in {out}")
+        runs = {k: (x["reference"], x["simulated"], int(x["failed_step"]) if x["failed_step"] >= 0 else None) for k, x in clips.items()}
+    else:
+        runs = simulate(args)
+        for name, (reference, simulated, failed) in runs.items():
+            np.savez(out / f"{name}.npz", reference=reference, simulated=simulated, failed_step=-1 if failed is None else failed)
+    for name, (reference, simulated, failed) in runs.items():
         render(name, reference, simulated, failed, label, args.scene, out / f"{name}.mp4", args.source_video, args.jobs)
         print(f"{name}: {'completed' if failed is None else f'failed at {failed / FPS:.2f} s'} -> {out / f'{name}.mp4'}", flush=True)
 

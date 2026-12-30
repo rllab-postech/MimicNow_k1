@@ -139,9 +139,11 @@ class Motion:
 
 
 def record(checkpoint, motion, out, *options):
+    """Videos of a policy in ``out``; checkpoint None: of the states that the evaluation saved there."""
     source = ["--source-video", motion.source] if motion.source.exists() else []
     jobs = max(min((os.cpu_count() or 2) // 4, 5), 1)
-    script("scripts/record_video.py", *source, *options, checkpoint=checkpoint, motion_dir=motion.store, out_dir=out, jobs=jobs)
+    what = ["--checkpoint", checkpoint, "--motion-dir", motion.store] if checkpoint else ["--saved"]
+    script("scripts/record_video.py", *what, *source, *options, out_dir=out, jobs=jobs)
     print("\nVideos:", *sorted(str(p.relative_to(ROOT)) for p in Path(out).glob("*.mp4")), sep="\n  ")
 
 
@@ -215,8 +217,8 @@ def train(args):
         "scripts/train.py", config=config, run_dir=out, cache_dir="runs/code_cache", max_wall_seconds=round(60 * minutes), seed=args.seed
     )
     result = out / "evaluation.json"
-    script("scripts/evaluate.py", checkpoint=out / "final.pt", motion_dir=motion.store, output=result)
-    record(out / "final.pt", motion, out / "videos")
+    script("scripts/evaluate.py", checkpoint=out / "final.pt", motion_dir=motion.store, output=result, states_dir=out / "videos")
+    record(None, motion, out / "videos")
     print("\nScore over the whole motion (1 is perfect):")
     for name, r in json.loads(result.read_text())["per_clip_precise"].items():
         end = f"FELL after {r['first_failure_seconds']:.1f} s" if r["failed"] else "completed"
@@ -241,7 +243,7 @@ def export(args):
     script("scripts/export_robot_policy.py", checkpoint=checkpoint, motion_dir=motion.store, name=motion.name, out_dir=out)
     folder = out / f"mimic/rllab_{motion.name}"
     seconds = max(sum(1 for _ in open(f)) for f in (folder / "params").glob("*.csv")) / 50
-    robots = min(1.0, max(30 / seconds, 0.12))  # motions of minutes: fewer robots per case
+    robots = min(1.0, max(30 / seconds, 0.25))  # motions of minutes: fewer robots per case
     print("\nTesting the exported files in MuJoCo" + (" (some minutes)" if seconds > 30 else ""))
     script("scripts/test_robot_policy.py", folder, robots=round(robots, 2), video=True)
     print(

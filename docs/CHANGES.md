@@ -7,6 +7,8 @@ to 29 joints now follow the robot.
 
 **New training options**, off by default: `root_feedback`, `reward_root_pos_std`, `reward_linvel_std`, `reward_action_rate`, `reward_foot_contact`, `reward_joint_speed`.
 
+**`scripts/evaluate.py --states-dir`** also saves how the robot moved, for a video of the very run that was scored.
+
 **GPUs without FP8** keep every layer in bf16 without a config change.
 
 **K1 model** (`data/k1_description`, `data/k1_usd`): from ROBOTIS-GIT/ai_sapiens; visual geometry, actuators and sensors removed, converted to USD.

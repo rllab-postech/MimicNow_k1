@@ -6,7 +6,7 @@
 
 ## 1. 설치 (처음 한 번)
 
-준비물: Linux, NVIDIA GPU(RTX A6000 48GB에서 시험), [uv](https://docs.astral.sh/uv/), ffmpeg, C 컴파일러, Python 3.12 헤더.
+준비물: Linux, NVIDIA GPU(학습에 약 18GB 사용. RTX A6000 48GB에서만 시험), [uv](https://docs.astral.sh/uv/), ffmpeg, C 컴파일러, Python 3.12 헤더.
 
 ```bash
 sudo apt install ffmpeg build-essential python3.12-dev
@@ -67,11 +67,13 @@ python3 k1.py video clip.mp4 --name my_dance --start 5 --duration 30
 ## 5. 학습
 
 ```bash
-python3 k1.py train my_dance                # 45분
-python3 k1.py train my_dance --minutes 15   # 짧은 동작이나 시험용
+python3 k1.py train my_dance --minutes 15   # 먼저 확인용
+python3 k1.py train my_dance                # 45분. 로봇에 올릴 정책
 ```
 
-끝나면 점수가 나오고 `runs/k1_my_dance/videos/`에 비교 영상이 생깁니다. 왼쪽부터 원본, 목표, **학습된 K1**입니다. 점수는 1이 만점입니다. 우리 결과는 짧은 춤이 0.98, 몇 분짜리 영상 동작이 0.88~0.90이었습니다(위치를 아는 정책은 0.95~0.96).
+모션이 괜찮은지는 15분이면 알 수 있습니다. 4분 41초짜리 체조는 15분만 학습해도 MuJoCo에서 4번 모두 완주했고 관절 오차도 45분과 같았습니다. 다만 제자리에서는 더 벗어났습니다.
+
+끝나면 점수가 나오고 `runs/k1_my_dance/videos/`에 비교 영상이 생깁니다. 왼쪽부터 원본, 목표, **학습된 K1**입니다. 점수는 1이 만점입니다. 우리 결과는 짧은 춤이 0.98, 몇 분짜리 영상 동작이 0.90~0.91이었습니다(위치를 아는 정책은 0.95~0.96).
 
 ROBOTIS의 춤 두 개를 직접 학습하려면 `python3 k1.py train dance` (30분).
 
@@ -84,7 +86,7 @@ python3 k1.py deploy my_dance --host root@k1-SERIAL.local        # 로봇에 설
 
 ## 6. 시뮬레이션에서 제자리 지키기 (선택)
 
-기본 정책은 자기 위치를 모르기 때문에 긴 동작에서는 조금씩 제자리를 벗어납니다. 4분 41초짜리 체조에서 73 cm였습니다. `--know-position`은 위치를 입력으로 받는 정책을 학습해 이것을 3 cm로 줄입니다.
+기본 정책은 자기 위치를 모르기 때문에 긴 동작에서는 조금씩 제자리를 벗어납니다. 4분 41초짜리 체조에서 55 cm였고, ROBOTIS의 시뮬레이션에서는 조건에 따라 0.4~1.3 m였습니다. `--know-position`은 위치를 입력으로 받는 정책을 학습해 이것을 3 cm로 줄입니다.
 **이렇게 학습한 정책은 실제 로봇에 올릴 수 없습니다.** ROBOTIS의 로봇 소프트웨어에 위치 입력이 없기 때문입니다.
 
 ```bash

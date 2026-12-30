@@ -138,12 +138,15 @@ class PolicyInput:
         return action * self.scale + self.offset
 
 
-def load_network(path):
-    """policy(input (N, D)) -> actions (N, J) with ONNX Runtime, or the slower reference implementation of ONNX without it."""
+def load_network(path, threads=0):
+    """policy(input (N, D)) -> actions (N, J) with ONNX Runtime (``threads``: 0 = all cores), or without it the slower
+    reference implementation of ONNX."""
     try:
         import onnxruntime
 
-        session = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = threads
+        session = onnxruntime.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
     except ImportError:
         from onnx.reference import ReferenceEvaluator
 

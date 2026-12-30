@@ -11,6 +11,9 @@ when the pelvis height error exceeds 0.25 m or the R_zz tilt error exceeds 0.8. 
 ``--refill-every`` steps). The normalized return of a clip is its summed reward over (frames - 1) x the maximum step
 reward, so a failure loses the rest of the clip.
 
+``--states-dir`` also saves how the robot moved, one <clip>.npz per clip, for scripts/record_video.py --saved: the video then
+shows the very run that was scored and needs no second simulation. For small libraries (every clip in its own slot).
+
     python scripts/evaluate.py --checkpoint runs/<run>/final.pt --output runs/<run>/eval.json
 """
 import argparse
@@ -46,6 +49,7 @@ def main():
     p.add_argument('--refill-every', type=int, default=10)
     p.add_argument('--limit', type=int, help='Evaluate only the first N clips (development)')
     p.add_argument('--names', nargs='+', help='Evaluate only these clips (development)')
+    p.add_argument('--states-dir', help='Save reference and simulated states of every clip here')
     from isaaclab.app import add_launcher_args
     add_launcher_args(p)
     args = p.parse_args()
@@ -82,6 +86,10 @@ def main():
     queue = torch.tensor(order, device=dev)
     total = len(order)
     W = min(args.width, total)
+    if args.states_dir and W < total:
+        p.error(f'--states-dir needs a slot for each of the {total} clips; use --names or a larger --width')
+    track = [] if args.states_dir else None
+    longest = int(motion.clip_len[queue].max())
     # the policy acts in fp32, as in training: no bf16 autocast, no TF32 matmuls
     networks.AMP_DTYPE = None
     torch.backends.cuda.matmul.allow_tf32 = False
@@ -118,6 +126,8 @@ def main():
         completed = failed_so_far = 0
         while True:
             S = env.state()
+            if track is not None and len(track) < longest:
+                track.append(torch.cat((S[0], S[1].flatten(1), S[4]), 1).cpu())
             o = mdp.obs(S, env.a_prev, env.xi, env.f)
             m = torch.maximum((motion.root_p[env.f, 2] - S[0][:, 2]).abs() / mdp.cfg.term_height,
                               (motion.root_R[env.f, 2, 2] - S[1][:, 2, 2]).abs() / mdp.cfg.term_tilt)
@@ -167,7 +177,7 @@ def main():
                 if steps_run % 500 == 0:
                     print(json.dumps({'steps': steps_run, 'assigned': next_clip, 'active': int(active.sum()),
                                       'completed': completed, 'failed_so_far': failed_so_far}), flush=True)
-            if not bool(active.any()):
+            if not bool(active.any()) and (track is None or len(track) == longest):
                 break
         torch.cuda.synchronize()
     full_steps = (motion.clip_len[queue] - 1).cpu().tolist()
@@ -192,6 +202,15 @@ def main():
         'width': W, 'refill_every': args.refill_every, 'vector_steps': steps_run, 'start_gap': start_gap,
         'motion_dir': str(Path(args.motion_dir).resolve()), 'evaluation_s': time.monotonic() - started,
         'checkpoint_path': str(Path(args.checkpoint).resolve()), 'checkpoint_sha256': sha256(args.checkpoint)}
+    if track is not None:
+        import numpy as np
+        states_dir, track = Path(args.states_dir), torch.stack(track, 1)
+        states_dir.mkdir(parents=True, exist_ok=True)
+        for i, c in enumerate(order):
+            s = motion.states[motion.clip_start[c]:][:motion.clip_len[c]].cpu()
+            J = (s.shape[1] - 18) // 2
+            np.savez(states_dir / f'{motion.names[c]}.npz', reference=torch.cat((s[:, :12], s[:, 18:18 + J]), 1).numpy(),
+                     simulated=track[i, :len(s)].numpy(), failed_step=int(survived[i]) if failed[i] else -1)
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     tmp = f'{args.output}.tmp{os.getpid()}'
     Path(tmp).write_text(json.dumps(result, indent=2, allow_nan=False) + '\n')

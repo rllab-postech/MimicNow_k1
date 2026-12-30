@@ -6,16 +6,19 @@
 Uses only the exported folder, ROBOTIS's K1 model and a copy of the robot's input code (mimicnow/robot_runtime.py). Different from the
 training: another simulator, the motors' speed limits, the torque limits of the robot's safety controller (the ankles' depend on their
 angle), commands that arrive late, and a start from standing. Every case has its own robots; a robot has fallen when its pelvis is 25 cm off the reference
-height or leans too differently. Runs on the CPU. Passing is a precondition for a test on the gantry, not a proof of safety.
+height or leans too differently. Runs on the CPU, the robots shared out over processes; every robot draws its own random numbers, so
+the number of processes does not change its faults. Passing is a precondition for a test on the gantry, not a proof of safety.
 """
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 import copy
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import mujoco
 import numpy as np
@@ -68,9 +71,9 @@ def sole_height(m, d):
 
 
 class Robots:
-    """The simulated robots of all cases: each has its own model with its faults, and follows the targets it is given."""
+    """Simulated robots: each has its own model with its faults and random numbers, and follows the targets it is given."""
 
-    def __init__(self, robots, policy, rng):
+    def __init__(self, robots, policy, rngs):
         N, self.policy, self.joints = len(robots), policy, policy.joints
         J = len(self.joints)
         base = mujoco.MjModel.from_xml_path(find_model())
@@ -86,8 +89,8 @@ class Robots:
         self.speed_limit = np.where(small, SPEED["small"], SPEED["large"])
         self.ankles, self.ankle_limit = np.array([k for k, j in enumerate(self.joints) if "ankle_pitch" in j]), np.array(ANKLE)
         self.delays, self.noises, self.pushes, self.offsets = np.zeros(N, int), np.zeros(N), np.zeros(N), np.zeros((N, J))
-        self.models, self.datas = [], []
-        for i, (_, number, faults) in enumerate(robots):
+        self.models, self.datas, self.rngs = [], [], rngs
+        for i, ((_, number, faults), rng) in enumerate(zip(robots, rngs, strict=True)):
             m = self.faulty_model(base, faults, rng)
             heading = rng.uniform(-np.pi, np.pi) if number else 0.0  # the robot does not know the motion's heading
             self.models.append(m), self.datas.append(self.start(m, heading, faults.get("stand", False)))
@@ -151,83 +154,107 @@ class Robots:
             self.hard[i] += force > 0.9 * bound
             self.quick[i] += speed > 0.9 * self.speed_limit
 
-    def sensors(self, rng):
+    def sensors(self):
         """Orientation, angular velocity, joint angles and speeds as the robots measure them, and the true orientation."""
         a, b = self.imu
         quat, gyro = (np.array([d.sensordata[k : k + n] for d in self.datas]) for k, n in ((a, 4), (b, 3)))
         q, qd = self.angles() - self.offsets, np.array([d.qvel[self.vadr] for d in self.datas])
-        noisy = lambda x, size: x + self.noises[:, None] * size * rng.uniform(-1, 1, x.shape)  # noqa: E731
+        draw = lambda x: np.array([rng.uniform(-1, 1, x.shape[1]) for rng in self.rngs])  # noqa: E731
+        noisy = lambda x, size: x + self.noises[:, None] * size * draw(x)  # noqa: E731
         q, qd, gyro = noisy(q, 0.01), noisy(qd, 0.5), noisy(gyro, 0.2)
         return noisy(quat, 0.01), gyro, q, qd, quat
 
     def angles(self):
         return np.array([d.qpos[self.qadr] for d in self.datas])
 
-    def push(self, rng):
+    def push(self):
         for i in np.flatnonzero(self.pushes):
-            a = rng.uniform(0, 2 * np.pi)
+            a = self.rngs[i].uniform(0, 2 * np.pi)
             self.datas[i].qvel[:2] += self.pushes[i] * np.array([np.cos(a), np.sin(a)])
 
 
-def test(folder, motion_file, args):
-    title, rng = motion_file.stem, np.random.default_rng(args.seed)
-    cases = [(case, k, faults) for case, (n, faults) in CASES.items() for k in range(max(round(n * args.robots), 1))]
-    N, names = len(cases), np.array([c[0] for c in cases])
-    policy, network = PolicyInput(folder / "params/sim2real.yaml", motion_file, N), load_network(folder / "exported/policy.onnx")
-    ref, robots = policy.motion, Robots(cases, policy, rng)
-    T = len(ref) - 1
+def simulate(folder, motion_file, cases, numbers, seed, watch):
+    """Run the robots ``numbers`` of all ``cases`` through the motion, in one process. Returns what happened, one row per robot."""
+    policy, network = (
+        PolicyInput(folder / "params/sim2real.yaml", motion_file, len(numbers)),
+        load_network(folder / "exported/policy.onnx", 1),
+    )
+    robots = Robots([cases[k] for k in numbers], policy, [np.random.default_rng((seed, k)) for k in numbers])
+    ref, N, T = policy.motion, len(numbers), len(policy.motion) - 1
     raw_peak, jump, jump_at = np.zeros(N), np.zeros(N), np.zeros((N, 2), int)
     fell, stopped, joint_error, track = np.full(N, -1), np.full(N, -1), np.full((N, T), np.nan), []
-    waiting, previous = [[] for _ in range(N)], None
-    with ThreadPoolExecutor(args.threads) as pool:
-        for t in range(T):
-            if t and t % 1500 == 0:
-                print(f"  {t / 50:.0f} of {T / 50:.0f} s, {(fell < 0).sum()} of {N} robots standing", flush=True)
-            true_q = robots.angles() - robots.offsets
-            *measured, quat = robots.sensors(rng)
-            action = network(policy(*measured))
-            if t == 0:  # the runtime refuses to start leaning differently from the first frame
-                lean = np.arccos(np.clip((quat_to_mat(quat)[:, 2] * ref.R[0][2]).sum(1), -1, 1))
-                if (lean > ENTRY_TILT).any():
-                    print(f"  the first frame leans {np.degrees(lean.max()):.0f} deg from standing: the robot will refuse to start")
-            target = policy.target(action)
-            step = np.abs(target - (true_q if previous is None else previous))
-            previous = target.copy()
-            # what the robot's own software stops at
-            fault = (np.abs(target) > POSITION_LIMIT).any(1) | ((np.abs(action) >= RAW_ACTION_LIMIT) & (step >= ACTION_JUMP)).any(1)
-            stopped = np.where((stopped < 0) & fault & (fell < 0), t, stopped)
-            raw_peak = np.maximum(raw_peak, np.abs(action).max(1) * (fell < 0))
-            larger = (step.max(1) > jump) & (fell < 0)
-            jump_at[larger] = np.stack((np.full(N, t), step.argmax(1)), 1)[larger]
-            jump = np.where(larger, step.max(1), jump)
-            for i in range(N):
-                waiting[i].append(target[i])
-            late = np.array([waiting[i][max(t - robots.delays[i] // 10, 0)] for i in range(N)])
-            if t % 150 == 75:
-                robots.push(rng)
-            list(pool.map(robots.advance, range(N), late))
-            z, R = np.array([d.qpos[2] for d in robots.datas]), quat_to_mat(np.array([d.qpos[3:7] for d in robots.datas]))
-            q = robots.angles()
-            down = (np.abs(z - ref.p[t + 1, 2]) > 0.25) | (np.abs(R[:, 2, 2] - ref.R[t + 1][2, 2]) > 0.8)
-            fell = np.where((fell < 0) & down, t + 1, fell)
-            if t >= (50 if len(ref) > 100 else 0):  # after the start
-                joint_error[:, t] = np.degrees(np.abs(q - ref.q[t + 1]).mean(1))
-            track.append(np.r_[robots.datas[args.watch].qpos[:3], R[args.watch].ravel(), q[args.watch]])
-    print(f"\n{title}: {len(ref) / 50:.1f} s")
-    result = summarize(names, fell, stopped, joint_error)
+    waiting, previous, shown = [], None, numbers.index(watch) if watch in numbers else None
+    for t in range(T):
+        if t and t % 1500 == 0 and 0 in numbers:
+            print(f"  {t / 50:.0f} of {T / 50:.0f} s", flush=True)
+        true_q = robots.angles() - robots.offsets
+        *measured, quat = robots.sensors()
+        action = network(policy(*measured))
+        if t == 0:
+            lean = np.arccos(np.clip((quat_to_mat(quat)[:, 2] * ref.R[0][2]).sum(1), -1, 1))
+        target = policy.target(action)
+        step = np.abs(target - (true_q if previous is None else previous))
+        previous = target.copy()
+        # what the robot's own software stops at
+        fault = (np.abs(target) > POSITION_LIMIT).any(1) | ((np.abs(action) >= RAW_ACTION_LIMIT) & (step >= ACTION_JUMP)).any(1)
+        stopped = np.where((stopped < 0) & fault & (fell < 0), t, stopped)
+        raw_peak = np.maximum(raw_peak, np.abs(action).max(1) * (fell < 0))
+        larger = (step.max(1) > jump) & (fell < 0)
+        jump_at[larger] = np.stack((np.full(N, t), step.argmax(1)), 1)[larger]
+        jump = np.where(larger, step.max(1), jump)
+        waiting.append(target)
+        if t % 150 == 75:
+            robots.push()
+        for i in range(N):
+            robots.advance(i, waiting[max(t - robots.delays[i] // 10, 0)][i])
+        z, R = np.array([d.qpos[2] for d in robots.datas]), quat_to_mat(np.array([d.qpos[3:7] for d in robots.datas]))
+        q = robots.angles()
+        down = (np.abs(z - ref.p[t + 1, 2]) > 0.25) | (np.abs(R[:, 2, 2] - ref.R[t + 1][2, 2]) > 0.8)
+        fell = np.where((fell < 0) & down, t + 1, fell)
+        if t >= (50 if len(ref) > 100 else 0):  # after the start
+            joint_error[:, t] = np.degrees(np.abs(q - ref.q[t + 1]).mean(1))
+        if shown is not None:
+            track.append(np.r_[robots.datas[shown].qpos[:3], R[shown].ravel(), q[shown]])
+    rows = dict(number=np.array(numbers), fell=fell, stopped=stopped, joint_error=joint_error, lean=lean)
+    rows |= dict(raw_peak=raw_peak, jump=jump, jump_at=jump_at)
+    rows |= {k: getattr(robots, k) for k in ("peak_torque", "peak_speed", "saturated", "hard", "quick")}
+    return rows, None if shown is None else (np.stack(track), policy.align[shown])
+
+
+def test(folder, motion_file, args, pool):
+    title = motion_file.stem
+    cases = [(case, k, faults) for case, (n, faults) in CASES.items() for k in range(max(round(n * args.robots), 1))]
+    N, names, watch = len(cases), np.array([c[0] for c in cases]), min(args.watch, len(cases) - 1)
+    # every process gets robots of all kinds
+    parts = [list(range(k, N, args.processes)) for k in range(min(args.processes, N))]
+    done = [pool.submit(simulate, folder, motion_file, cases, part, args.seed, watch) for part in parts]
+    done = [d.result() for d in done]
+    order = np.argsort(np.concatenate([rows["number"] for rows, _ in done]))
+    robots = SimpleNamespace(**{k: np.concatenate([rows[k] for rows, _ in done])[order] for k in done[0][0]})
+    policy = PolicyInput(folder / "params/sim2real.yaml", motion_file)
+    small = np.array([any(k in j for k in SMALL_JOINTS) for j in policy.joints])
+    robots.joints, robots.torque_limit = policy.joints, np.where(small, SMALL, LARGE)
+    robots.speed_limit = np.where(small, SPEED["small"], SPEED["large"])
+    T, fell = len(policy.motion) - 1, robots.fell
+    print(f"\n{title}: {len(policy.motion) / 50:.1f} s")
+    if (robots.lean > ENTRY_TILT).any():  # the runtime refuses to start leaning differently from the first frame
+        print(f"  the first frame leans {np.degrees(robots.lean.max()):.0f} deg from standing: the robot will refuse to start")
+    result = summarize(names, fell, robots.stopped, robots.joint_error)
     calm = np.isin(names, ("nominal", "sensor noise", "start from standing")) & (fell < 0)
     if calm.any():
         print_load(robots, calm, T)
-        w = np.flatnonzero(calm)[jump[calm].argmax()]
+        w = np.flatnonzero(calm)[robots.jump[calm].argmax()]
         print(
-            f"             network output up to {raw_peak[calm].max():.1f} (the robot stops at {RAW_ACTION_LIMIT:.0f} with a jump of 90 deg; "
-            f"largest jump {np.degrees(jump[w]):.0f} deg: {robots.joints[jump_at[w, 1]]} at {jump_at[w, 0] / 50:.2f} s, {names[w]})"
+            f"             network output up to {robots.raw_peak[calm].max():.1f} (the robot stops at {RAW_ACTION_LIMIT:.0f} with a jump of "
+            f"90 deg; largest jump {np.degrees(robots.jump[w]):.0f} deg: {robots.joints[robots.jump_at[w, 1]]} at "
+            f"{robots.jump_at[w, 0] / 50:.2f} s, {names[w]})"
         )
         print_cautions(robots, calm, T)
     out = folder.parents[1]
     (out / f"test_{title}.json").write_text(json.dumps(result, indent=1) + "\n")
     if args.video:
-        film(title, policy, np.stack(track), int(fell[args.watch]), names[args.watch], out / f"test_{title}.mp4", args)
+        track, back = next(shown for _, shown in done if shown is not None)
+        film(title, policy.motion, track, back, int(fell[watch]), names[watch], out / f"test_{title}.mp4", args)
     return result
 
 
@@ -269,12 +296,12 @@ def print_cautions(robots, calm, T):
             )
 
 
-def film(title, policy, simulated, fell, case, path, args):
+def film(title, ref, simulated, back, fell, case, path, args):
     os.environ["MIMICNOW_ROBOT"] = "k1"
     sys.path.insert(0, str(ROOT / "scripts"))
     from record_video import render
 
-    ref, back = policy.motion, policy.align[args.watch]  # shown with the heading of the motion
+    # shown with the heading of the motion
     reference = np.concatenate((ref.p, ref.R.reshape(-1, 9), ref.q), 1)[1:]
     simulated[:, :3] = simulated[:, :3] @ back.T
     simulated[:, 3:12] = (back @ simulated[:, 3:12].reshape(-1, 3, 3)).reshape(-1, 9)
@@ -285,7 +312,7 @@ def film(title, policy, simulated, fell, case, path, args):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("folders", nargs="+", help="Exported policies (with exported/ and params/); all their motions are tested")
-    p.add_argument("--threads", type=int, default=max((os.cpu_count() or 2) // 2, 1))
+    p.add_argument("--processes", type=int, default=max((os.cpu_count() or 2) // 2, 1), help="Processes that simulate the robots")
     p.add_argument("--robots", type=float, default=1.0, help="Share of the robots per case (0.25 for motions of minutes)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--video", action="store_true")
@@ -293,7 +320,9 @@ def main():
     p.add_argument("--watch", type=int, default=1, help="Robot in the video")
     args = p.parse_args()
     motions = [(Path(f), m) for f in args.folders for m in sorted((Path(f) / "params").glob("*.csv"))]
-    results = [r for folder, motion in motions for r in test(folder, motion, args)]
+    os.environ.update({f"{k}_NUM_THREADS": "1" for k in ("OMP", "OPENBLAS", "MKL")})  # one core per process
+    with ProcessPoolExecutor(args.processes, multiprocessing.get_context("spawn")) as pool:
+        results = [r for folder, motion in motions for r in test(folder, motion, args, pool)]
     lost = [r for r in results if r["finished"] < r["robots"]]
     print(
         "\nAll robots finished."

@@ -79,7 +79,7 @@ def main():
         raise SystemExit("Only K1 policies can be exported")
     if ck["args"].get("root_feedback", 0.0):
         raise SystemExit(
-            "This policy observes its position, which the robot does not know. Train one for the robot: python k1.py train NAME --robot"
+            "This policy observes its position, which the robot does not know. Train one for the robot: python k1.py train NAME"
         )
     from mimicnow.kinematics import RobotKinematics
     from mimicnow.mdp import MDP, NUM_J, OBS_DIM

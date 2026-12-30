@@ -1,0 +1,32 @@
+name: check
+on:
+  push:
+    branches: [k1]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  robot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Code style
+        run: uvx ruff@0.17.8 format --check && uvx ruff@0.17.8 check
+      # The packages that the way from a policy to the robot needs, in the versions of requirements.lock.txt; Isaac Lab is replaced by tests/stubs
+      - name: Python environment
+        run: |
+          uv venv --python 3.12 .venv
+          grep -E '^(numpy|scipy|mujoco|onnx|onnxruntime|pyyaml|pillow|pytest)==' requirements.lock.txt > light.txt
+          grep -E '^torch==' requirements.lock.txt | sed 's/+cu.*/+cpu/' >> light.txt
+          uv pip install --python .venv/bin/python --index-strategy unsafe-best-match --extra-index-url https://download.pytorch.org/whl/cpu -r light.txt
+      - uses: actions/cache@v4
+        with:
+          path: third_party
+          key: k1-model-${{ hashFiles('k1.py') }}
+      - name: ROBOTIS's K1 model
+        run: .venv/bin/python k1.py setup
+      - name: Tests
+        run: .venv/bin/python -m pytest tests -q --durations=5

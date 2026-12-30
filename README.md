@@ -18,7 +18,7 @@ What this project adds on top of [MimicNow](https://github.com/wangyenjen/MimicN
   sensor noise, pushes and differing robots.
 - **Motions within the robot's limits**: moments that are too fast for the K1 are slowed down to 80% of what its motors can do; calmer moments catch up, so that the motion
   stays with its music. Hands that a person puts on the hips stop short of the body.
-- **Long motions that stay in place** (simulation only, `--know-position`): 3 cm from the start after 4 min 41 s, instead of 73 cm; with a **learned
+- **Long motions that stay in place** (simulation only, `--know-position`): 3 cm from the start after 4 min 41 s, instead of half a metre or more; with a **learned
   odometer** instead of motion capture.
 - **One command per step**, and a trained example.
 
@@ -27,7 +27,7 @@ What this project adds on top of [MimicNow](https://github.com/wangyenjen/MimicN
 
 ## Quick start
 
-Linux, an NVIDIA GPU (tested on an RTX A6000, 48 GB), [uv](https://docs.astral.sh/uv/), ffmpeg, a C compiler and the Python 3.12 headers.
+Linux, an NVIDIA GPU (training uses about 18 GB; tested only on an RTX A6000 with 48 GB), [uv](https://docs.astral.sh/uv/), ffmpeg, a C compiler and the Python 3.12 headers.
 
 ```bash
 git clone https://github.com/rllab-postech/MimicNow_k1.git && cd MimicNow_k1
@@ -39,12 +39,14 @@ python3 k1.py demo          # plays the trained dances -> runs/k1_demo/dance1.mp
 
 Train the dances yourself (30 minutes): `python3 k1.py train dance`
 
+The download is about 350 MB, most of it the original's policies for the G1.
+
 ## Your own video
 
 ```bash
 python3 k1.py setup --video                                             # once, about 16 GB, no account needed
 python3 k1.py video clip.mp4 --name my_dance --start 5 --duration 30    # motion + preview video
-python3 k1.py train my_dance                                            # 45 minutes: policy, score, video
+python3 k1.py train my_dance                                            # 45 minutes: policy, score, video (--minutes 15 for a first look)
 python3 k1.py export my_dance                                           # files for the real robot, tested in MuJoCo
 python3 k1.py deploy my_dance --host root@k1-SERIAL.local               # onto the robot; it does not move
 ```
@@ -78,13 +80,13 @@ to work while the robot program runs, and puts the previous state back if anythi
 `python3 deploy.py --host root@k1-SERIAL.local`.
 
 ROBOTIS's robot software already reads BlinkMimic policies, and MimicNow's inputs have the same content, so the software needs no change. The
-export is checked against the original policy and against ROBOTIS's own test vectors; its complete ROS 2 stack (0.8.1: robot program,
+export is checked against the original policy, and the input also against ROBOTIS's own test vectors ([tests](#tests)); its complete ROS 2 stack (0.8.1: robot program,
 controllers, safety controller, gantry, remote control messages) danced both dances in ROBOTIS's MuJoCo simulation, 8 of 8 runs without a fall, also on a slippery floor and with 10% more or less mass. It was not run on a real robot. A policy trained with
 `--know-position` (`root_feedback: 0.3`) cannot be exported, with or without the odometer: the robot software has no place for a position. `video` and `train` made such policies by
 default until 29 December 2026; `grep root_feedback runs/k1_NAME/args.json` shows 0.0, or nothing, for a policy that can be exported. Train the others again. Installation, checks and the order of tests on the gantry:
 [docs/ROBOT_ko.md](docs/ROBOT_ko.md) (Korean).
 
-Dance1 and Dance2 are also ready to install, without training or exporting: [Releases](https://github.com/rllab-postech/MimicNow_k1/releases).
+Dance1 and Dance2 are also ready to install, without this repository, training or exporting: [Releases](https://github.com/rllab-postech/MimicNow_k1/releases).
 
 ## Results
 
@@ -96,12 +98,20 @@ One training run each on an RTX A6000, evaluated in simulation over the whole mo
 | Gymnastics from a video (4 min 41 s) | 45 min | 0.961 | 3.3 cm |
 | Group dance from a video (3 min 2 s) | 45 min | 0.950 | 3.8 cm |
 
-The two motions from videos were trained with `--know-position`. As for the real robot (without it, with the
-speed limit and the arm clearance), the gymnastics score 0.913: no fall in the MuJoCo test, arms never touch the body, 32 of 32 hops, 6 of 6 runs finished in ROBOTIS's complete robot stack in simulation, but 0.4 to 1.3 m of drift. The group dance
-scores 0.908: the same tests passed, 6 of 6 runs finished, no arm contact and 0.4 to 0.9 m of drift, after its kneeling was turned into a lunge; it leaves out one full spin
-of the original. A taekwondo form (Taegeuk 1, 1 min 16 s) with two front kicks,
-trained only this way, scores 0.896: the same tests passed, 6 of 6 runs finished, the ankle reaches 1.28 of 1.32 m in the kicks, 0.2 to 0.9 m of drift; it shuffles its feet in two of the
-stances. Test all three on the gantry only after the short dances, with 2 m of free floor on every side.
+The two motions from videos were trained with `--know-position`. **Policies for the real robot** do without it, and their motions keep to the speed limit and the
+arm clearance:
+
+| motion | score | body position error | MuJoCo test | ROBOTIS's complete robot stack, simulated | drift there |
+|---|---|---|---|---|---|
+| Dance1 / Dance2 | 0.979 / 0.983 | 2.0 / 1.9 cm | no fall | 8 of 8 runs finished | 2 to 8 cm |
+| Gymnastics | 0.913 | 3.7 cm | no fall | 6 of 6 | 0.4 to 1.3 m |
+| Group dance | 0.908 | 3.7 cm | no fall | 6 of 6 | 0.4 to 0.9 m |
+| Taekwondo form (Taegeuk 1, 1 min 16 s) | 0.896 | 3.3 cm | no fall | 6 of 6 | 0.2 to 0.9 m |
+
+- The arms never touch the body in the three long motions, and the gymnastics has all of its 32 hops.
+- The group dance kneels in the original; here it is a lunge. It leaves out one full spin.
+- In the kicks of the taekwondo form the ankle reaches 1.28 of 1.32 m. The robot shuffles its feet in two of the stances.
+- Test the long motions on the gantry only after the short dances, with 2 m of free floor on every side.
 
 **Compared with BlinkMimic**, one of the methods that ROBOTIS ships for the K1 in [cyclo_lab](https://github.com/ROBOTIS-GIT/cyclo_lab) (commit fa320af), after the same 30 minutes on the
 same GPU and scored by one script:
@@ -120,11 +130,13 @@ Distance from where the K1 should be at the end of the motion:
 
 | how the policy knows its position | gymnastics | group dance |
 |---|---|---|
-| not at all: **default, as on the real robot** (earlier policies) | 73 cm | 111 cm |
+| not at all: **default, as on the real robot** | 55 cm | 9 cm (42 on the way) |
 | exact position | 3 cm | 2 cm |
 | **odometer** | 3 cm | 8 cm |
 | **odometer**, sensor noise | 13 cm | 12 cm |
 | **odometer**, sensor noise, varied robot and floor (mean of 48 runs; worst) | 20 cm (76) | 18 cm (42) |
+
+One run each, except for the last row. Without the position the drift is largely chance: earlier policies ended at 73 and 111 cm.
 
 Known limits: the ankles track worst (5 to 7 cm). Hops reach about 40% of the person's height. The odometer was tested only on the two motions it
 was trained on, and assumes a flat floor, a known start and an IMU heading without drift.
@@ -145,10 +157,20 @@ The source videos, their motions and their policies are not included, because th
 | `tools/`, `tools/video/` | environment, training data, motions from videos ([overview](tools/README.md)) |
 | `configs/`, `checkpoints/` | settings and released policies |
 | `data/` | robot models, the two dances |
+| `tests/` | [automatic tests](#tests) |
 | `docs/` | [guide](docs/GUIDE_ko.md) and [real robot](docs/ROBOT_ko.md) in Korean, [changes to MimicNow](docs/CHANGES.md), [original README](docs/MIMICNOW.md) |
 
 `configs/mimicnow_k1.yaml` has all training settings. The original BONES-SEED / Unitree G1 experiments still work as described in
 [docs/MIMICNOW.md](docs/MIMICNOW.md).
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest tests     # about a minute, no GPU
+```
+
+They export the released dance policy and check the network input against ROBOTIS's test vectors, a short MuJoCo test, installing and removing, what `deploy` does when
+something fails, and the links and commands in the documents. GitHub runs them on every push. Training, videos and the real robot are not covered.
 
 ## Credits
 
