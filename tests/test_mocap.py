@@ -2,7 +2,7 @@
 
 import sys
 
-from conftest import ROOT, STUBS
+from conftest import ROOT, STUBS, run
 import numpy as np
 import pytest
 
@@ -72,3 +72,21 @@ def test_fit(monkeypatch):
     rows, lines = fit.result()
     assert after < 0.1 * before and rows.shape == (60, 7 + 23) and np.isfinite(rows).all() and len(lines) == 3
     assert abs(rows[:, 2].mean() - 0.79) < 0.05  # the pelvis of a standing K1
+
+
+def test_missing_guard_model():
+    if not (ROOT / "data/k1_guard_description").exists():
+        assert "prepare_k1.py --model" in run("-c", "import mimicnow.robot", code=1, MIMICNOW_ROBOT="k1_guard")
+
+
+def test_model_files_keep_the_clearance_networks(tmp_path):
+    """Making the K1's model again must not delete the networks, which take long to fit."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    from k1_assets import write_description
+
+    source = ROOT / "data/k1_description"
+    (tmp_path / "leg_gap_net.pt").write_text("kept")
+    for _ in range(2):
+        write_description(source / "mjcf/k1.xml", source / "LICENSE", tmp_path)
+    assert (tmp_path / "leg_gap_net.pt").read_text() == "kept"
+    assert len(list((tmp_path / "meshes").rglob("*.stl"))) == len(list((source / "meshes").rglob("*.stl")))

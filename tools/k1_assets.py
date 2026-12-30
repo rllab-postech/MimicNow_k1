@@ -20,8 +20,8 @@ def write_description(mjcf, licence, out):
     used = {g.get("mesh") for g in root.iter("geom") if g.get("mesh")}
     asset, compiler = root.find("asset"), root.find("compiler")
     mesh_dir = (mjcf.parent / compiler.get("meshdir")).resolve()
-    if out.exists():
-        shutil.rmtree(out)
+    for folder in ("mjcf", "meshes"):  # the clearance networks next to them stay: tools/fit_leg_gap.py, fit_body_gaps.py
+        shutil.rmtree(out / folder, ignore_errors=True)
     (out / "mjcf").mkdir(parents=True)
     for item in list(asset):
         if item.tag != "mesh" or item.get("name") not in used:

@@ -20,3 +20,5 @@ SHA256SUMS
 .ruff_cache/
 # a K1 with added parts (MIMICNOW_ROBOT=k1_guard): models that are not ours to publish
 data/k1_guard_*/
+# written by the USD converter, with paths of this computer
+data/*_usd/config.yaml

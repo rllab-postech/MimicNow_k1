@@ -14,6 +14,7 @@ from __future__ import annotations
 import importlib
 import os
 import re
+import sys
 
 import isaaclab.sim as sim_utils
 from isaaclab.actuators import ImplicitActuatorCfg
@@ -28,6 +29,8 @@ DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 DESCRIPTION_DIR = os.path.join(DATA_DIR, _spec.DESCRIPTION)  # MJCF, gap networks, collision pairs
 MJCF_PATH = os.path.join(DATA_DIR, _spec.MJCF)
 USD_PATH = os.path.join(DATA_DIR, _spec.USD)
+if ROBOT == "k1_guard" and not os.path.exists(MJCF_PATH) and not any(a.startswith("--model") for a in sys.argv):
+    raise FileNotFoundError("The model of a K1 with added parts is not in this repository: make it with tools/prepare_k1.py --model (tools/mocap/README.md)")
 JOINT_NAMES = _spec.JOINT_NAMES
 TRACKED_BODIES = _spec.TRACKED_BODIES
 JOINT_MOTORS = _spec.JOINT_MOTORS
