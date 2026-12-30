@@ -46,12 +46,7 @@ def local_transforms(R, P, parents):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("soma"), p.add_argument("output")
-    p.add_argument(
-        "--leg",
-        type=float,
-        default=0.825,
-        help="Hip-to-ankle length [m] at which the K1's knees bend like the person's",
-    )
+    p.add_argument("--leg", type=float, default=0.825, help="Hip-to-ankle length [m] at which the K1's knees bend like the person's")
     p.add_argument("--chunk", type=int, default=300, help="Frames per chunk of the batch")
     args = p.parse_args()
     z = np.load(args.soma, allow_pickle=False)

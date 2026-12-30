@@ -65,7 +65,14 @@ class Robot:
     def shell(self, command, limit, until=None, **env):
         """Run a command, its output into the log; until: stop it as soon as this text appears. Returns exit code and output."""
         with tempfile.TemporaryFile("w+") as out:
-            p = subprocess.Popen(["bash", "-c", command], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env={**os.environ, **env}, start_new_session=True)
+            p = subprocess.Popen(
+                ["bash", "-c", command],
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                env={**os.environ, **env},
+                start_new_session=True,
+            )
             end, text = time.time() + limit, ""
             while True:
                 code = p.poll()
@@ -110,7 +117,10 @@ class Robot:
         number = tuple(int(x) for x in version.split("."))
         if number < OLDEST:
             raise Failed(f"ai_sapiens_sim2real {version} is too old: {'.'.join(map(str, OLDEST))} or newer is needed")
-        self.say(f"[ok] ai_sapiens_sim2real {version}" + ("" if number <= TESTED else f"   (newer than {'.'.join(map(str, TESTED))}, the last version tried)"))
+        self.say(
+            f"[ok] ai_sapiens_sim2real {version}"
+            + ("" if number <= TESTED else f"   (newer than {'.'.join(map(str, TESTED))}, the last version tried)")
+        )
         if shutil.disk_usage(str(self.package)).free < 500e6:
             raise Failed("less than 500 MB of free disk space")
         busy = self.running()
@@ -143,7 +153,11 @@ class Robot:
             ZENOH_ROUTER_CHECK_ATTEMPTS="-1",
         )
         if LOADED not in text:
-            lines = [re.sub(r"^\[[^]]*\] (\[(ERROR|FATAL)\] )?(\[[\d.]+\] )?(\[ai_sapiens_sim2real_node\]: )?", "", x) for x in text.splitlines() if "process has died" not in x]
+            lines = [
+                re.sub(r"^\[[^]]*\] (\[(ERROR|FATAL)\] )?(\[[\d.]+\] )?(\[ai_sapiens_sim2real_node\]: )?", "", x)
+                for x in text.splitlines()
+                if "process has died" not in x
+            ]
             first = next((i for i, x in enumerate(text.splitlines()) if re.search(r"\[(ERROR|FATAL)\]|^\S*error:", x, re.I)), -10)
             raise Failed("the robot program does not accept the policies:\n" + "\n".join(lines[first:][:10]))
 
@@ -185,8 +199,10 @@ class Robot:
                 try:
                     self.build()
                 except Failed as again:
-                    raise Failed(f"the previous files are back, but building them failed too. Do not start the robot program before this is solved.\n{again}\nDetails: {self.log}")
-                raise Failed(f"the previous configuration and policies are back. Details: {self.log}")
+                    raise Failed(
+                        f"the previous files are back, but building them failed too. Do not start the robot program before this is solved.\n{again}\nDetails: {self.log}"
+                    ) from e
+                raise Failed(f"the previous configuration and policies are back. Details: {self.log}") from e
         self.say(f"\n{motions}")
 
 
@@ -207,7 +223,7 @@ def on_robot(args):
             try:
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
-                raise Failed("another deployment is running on this robot")
+                raise Failed("another deployment is running on this robot") from None
             robot.run()
     except Failed as e:
         robot.say(f"\nSTOPPED: {e}")
@@ -261,9 +277,15 @@ def main():
     if not args.remove and not args.check:
         problems = [x for n in args.names for x in passed(n)]
         if problems:
-            sys.exit("Not sent to the robot:\n  " + "\n  ".join(problems) + "\nRun `python3 k1.py export NAME` again and look at its result.")
+            sys.exit(
+                "Not sent to the robot:\n  " + "\n  ".join(problems) + "\nRun `python3 k1.py export NAME` again and look at its result."
+            )
     options = [*args.names, "--on-robot", *(["--check"] if args.check else []), *(["--remove"] if args.remove else [])]
-    inside = 'd=$(mktemp -d) && tar xzf - -C "$d" || exit 4; python3 "$d/deploy.py" ' + " ".join(map(shlex.quote, options)) + '; code=$?; rm -rf "$d"; exit $code'
+    inside = (
+        'd=$(mktemp -d) && tar xzf - -C "$d" || exit 4; python3 "$d/deploy.py" '
+        + " ".join(map(shlex.quote, options))
+        + '; code=$?; rm -rf "$d"; exit $code'
+    )
     command = ["docker", "exec", "-i", args.container, "bash", "-c", inside]
     if args.host != "local":
         command = ["ssh", "-o", "ServerAliveInterval=15", args.host, " ".join(map(shlex.quote, command))]
@@ -274,15 +296,27 @@ def main():
     except FileNotFoundError as e:
         sys.exit(f"{e.filename} is not installed on this computer")
     except KeyboardInterrupt:
-        sys.exit("\nInterrupted here. The robot finishes the step or puts the previous state back; wait a few minutes, then run it with --check.")
+        sys.exit(
+            "\nInterrupted here. The robot finishes the step or puts the previous state back; wait a few minutes, then run it with --check."
+        )
     if code == 255 and args.host != "local":
-        sys.exit(f"\nNo connection to {args.host}, or it was lost. Is the robot on and in the same network? If the installation had begun, it goes on there: check with --check.")
+        sys.exit(
+            f"\nNo connection to {args.host}, or it was lost. Is the robot on and in the same network? If the installation had begun, it goes on there: check with --check."
+        )
     if code:
-        sys.exit(1 if code == STOPPED else f"\nThe container {args.container!r} could not be used (exit code {code}). Is it running? On the robot: docker ps")
+        sys.exit(
+            1
+            if code == STOPPED
+            else f"\nThe container {args.container!r} could not be used (exit code {code}). Is it running? On the robot: docker ps"
+        )
     if not args.check:
         print(
             "\nThe robot has not moved. "
-            + ("The policies are off the robot." if args.remove else f"Next, with the K1 on the gantry and the emergency stop in hand: \n{GUIDE}, from section 4 on.")
+            + (
+                "The policies are off the robot."
+                if args.remove
+                else f"Next, with the K1 on the gantry and the emergency stop in hand: \n{GUIDE}, from section 4 on."
+            )
         )
     return 0
 

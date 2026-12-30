@@ -106,7 +106,9 @@ class PolicyInput:
             "reference_orientation": six(np.swapaxes(self.align @ robot, -1, -2) @ m.R[self.frame]),
         }
         now = np.concatenate([values[k] * np.asarray(t["scale"]) for k, t in self.sensor_terms.items()], -1)
-        self.history = np.repeat(now[:, None], self.length, 1) if self.history is None else np.concatenate((self.history[:, 1:], now[:, None]), 1)
+        self.history = (
+            np.repeat(now[:, None], self.length, 1) if self.history is None else np.concatenate((self.history[:, 1:], now[:, None]), 1)
+        )
         goal = np.broadcast_to(self.goals(self.frame), (len(now), self.goal["frames"] * self.goal_width))
         self.frame += 1
         return np.concatenate((self.history.reshape(len(now), -1), goal), -1).astype(np.float32)

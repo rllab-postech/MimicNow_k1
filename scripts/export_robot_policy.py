@@ -32,13 +32,19 @@ def contract(names, history, frames):
     return {
         "blinkmimic": {
             "schema": "cyclo.blinkmimic.csv.v1",
-            "history": {"layout": "frame_major", "terms": {k: {"scale": [1.0] * n, "clip": None, "history_length": history} for k, n in sensors.items()}},
+            "history": {
+                "layout": "frame_major",
+                "terms": {k: {"scale": [1.0] * n, "clip": None, "history_length": history} for k, n in sensors.items()},
+            },
             "motion_goal": {
                 "frames": frames,
                 "stride": 1,
                 "start_offset": 1,
                 "groups": [
-                    {"layout": "frame_major", "terms": {k: {"scale": [0.1 if k == "future_joint_vel" else 1.0] * n, "clip": None} for k, n in goal.items()}}
+                    {
+                        "layout": "frame_major",
+                        "terms": {k: {"scale": [0.1 if k == "future_joint_vel" else 1.0] * n, "clip": None} for k, n in goal.items()},
+                    }
                 ],
             },
             "input_name": "observations",
@@ -56,8 +62,12 @@ def main():
     p.add_argument("--checkpoint", required=True)
     p.add_argument("--motion-dir", required=True)
     p.add_argument("--out-dir", required=True)
-    p.add_argument("--name", required=True, help="Name of the policy; rllab_ is put in front, as ROBOTIS ships policies called dance1 and dance2")
-    p.add_argument("--selector", type=int, default=206, help="First number on the remote control (200 + mode); the installer takes the next free ones")
+    p.add_argument(
+        "--name", required=True, help="Name of the policy; rllab_ is put in front, as ROBOTIS ships policies called dance1 and dance2"
+    )
+    p.add_argument(
+        "--selector", type=int, default=206, help="First number on the remote control (200 + mode); the installer takes the next free ones"
+    )
     args = p.parse_args()
     import torch
     import yaml
@@ -68,7 +78,9 @@ def main():
     if ck["args"].get("robot") != "k1":
         raise SystemExit("Only K1 policies can be exported")
     if ck["args"].get("root_feedback", 0.0):
-        raise SystemExit("This policy observes its position, which the robot does not know. Train one for the robot: python k1.py train NAME --robot")
+        raise SystemExit(
+            "This policy observes its position, which the robot does not know. Train one for the robot: python k1.py train NAME --robot"
+        )
     from mimicnow.kinematics import RobotKinematics
     from mimicnow.mdp import MDP, NUM_J, OBS_DIM
     from mimicnow.motion import MotionLib
@@ -96,11 +108,18 @@ def main():
         "policy_joints": list(JOINT_NAMES),
         "step_dt": 0.02,
         "joint_properties": {
-            n: {"default_position": float(d), "stiffness": round(float(_kp(m)), 6), "damping": round(float(_kd(m)), 6), "position_limit": None}
+            n: {
+                "default_position": float(d),
+                "stiffness": round(float(_kp(m)), 6),
+                "damping": round(float(_kd(m)), 6),
+                "position_limit": None,
+            }
             for n, d, m in zip(JOINT_NAMES, default, motors)
         },
         "commands": {},
-        "actions": {"joint_pos": {"clip": None, "scale": [round(float(action_scale(n)), 9) for n in JOINT_NAMES], "offset": "default_position"}},
+        "actions": {
+            "joint_pos": {"clip": None, "scale": [round(float(action_scale(n)), 9) for n in JOINT_NAMES], "offset": "default_position"}
+        },
         "observations": contract(JOINT_NAMES, history, frames),
     }
     kin = RobotKinematics("cpu")

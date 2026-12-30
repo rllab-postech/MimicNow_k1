@@ -1,11 +1,18 @@
-"""Repairs of single passages of a K1 motion (tools/prepare_k1.py --bridge, --lowest)."""
+"""What a K1 cannot do in a motion of a person, made possible (used by tools/prepare_k1.py).
+
+bridge        a passage that the extraction got wrong becomes a smooth transition (--bridge)
+limit_crouch  kneeling becomes a lunge on both feet (--lowest)
+hop_motion    hops with a push-off, a ballistic flight and a landing (--lift)
+limit_speed   moments that are too fast for the motors are slowed down (--speed-limit)
+"""
 
 import mujoco
 import numpy as np
-from scipy.ndimage import gaussian_filter1d
+from scipy.ndimage import gaussian_filter1d, minimum_filter1d
 from scipy.spatial.transform import Rotation, Slerp
 
-FPS = 50
+from k1_motion import FPS, make_states, split_states
+
 LEG = ("hip_pitch", "hip_roll", "hip_yaw", "knee", "ankle_pitch", "ankle_roll")
 
 
@@ -117,3 +124,109 @@ def limit_crouch(p, R, q, names, xml, lowest, ease=0.35):
             f"pelvis moved by up to {100 * np.linalg.norm(shift, axis=1).max():.0f} cm, feet within {100 * slip:.1f} cm of their place"
         )
     return p, R, q, lines
+
+
+def hop_motion(p, quat, q, joint_names, xml, height, hops, scale, crouch=0.03):
+    """Hops a robot can do: push off from bent knees, fly on the ballistic parabola, absorb the landing.
+
+    ``hops``: (centre [s], height [m]) from tools/video/measure_jumps.py, lowered by ``scale`` (a hop's take-off speed is limited by the
+    K1's knee speed, 11.5 rad/s). Between hops the root dips with the landing and take-off speeds matched, from ``crouch`` below
+    standing; the feet keep their ground poses and the leg joints are solved for them."""
+    m = mujoco.MjModel.from_xml_path(str(xml))
+    d = mujoco.MjData(m)
+    adr = [m.jnt_qposadr[m.joint(n).id] for n in joint_names]
+    t = np.arange(len(p)) / FPS
+    lift, root, inside = np.zeros(len(p)), np.zeros(len(p)), np.zeros(len(p), bool)
+    times = [(c, h * scale, np.sqrt(8 * h * scale / 9.81)) for c, h in hops]
+
+    def ground(a, va, b, vb):
+        """Cubic from height 0 at ``a`` (speed va) to 0 at ``b`` (speed vb)."""
+        k = (t >= a) & (t <= b)
+        s, T = (t[k] - a) / (b - a), b - a
+        root[k] = T * va * (s**3 - 2 * s**2 + s) + T * vb * (s**3 - s**2)
+        inside[k] = True
+
+    lead = 0.4
+    for i, (c, _, air) in enumerate(times):
+        up, down, v = c - air / 2, c + air / 2, 9.81 * air / 2
+        k = (t > up) & (t < down)
+        lift[k] = root[k] = v * (t[k] - up) - 9.81 / 2 * (t[k] - up) ** 2
+        inside[k] = True
+        before = times[i - 1][0] + times[i - 1][2] / 2 if i else -np.inf
+        after = times[i + 1][0] - times[i + 1][2] / 2 if i + 1 < len(times) else np.inf
+        if up - before > 2 * lead:
+            ground(up - lead, 0.0, up, v)
+        else:
+            ground(before, -9.81 * times[i - 1][2] / 2, up, v)
+        if after - down > 2 * lead:
+            ground(down, -v, down + lead, 0.0)
+    blend = np.clip(gaussian_filter1d(inside.astype(float), 0.12 * FPS), 0, 1)
+    root -= crouch * blend
+    feet = [
+        (
+            m.body(f"{s}_ankle_roll_link").id,
+            [m.joint(f"{s}_{j}_joint").id for j in ("hip_pitch", "hip_roll", "hip_yaw", "knee", "ankle_pitch", "ankle_roll")],
+        )
+        for s in ("left", "right")
+    ]
+    p, q, worst = p.copy(), q.copy(), 0.0
+    jacp, jacr = np.zeros((3, m.nv)), np.zeros((3, m.nv))
+    for i in np.flatnonzero(blend > 1e-3):
+        d.qpos[:3], d.qpos[3:7], d.qpos[adr] = p[i], quat[i], q[i]
+        mujoco.mj_kinematics(m, d)
+        drop = height[i] * blend[i]  # the flattened hop the extraction left
+        goal = [(d.xpos[b] + [0, 0, lift[i] - drop], d.xmat[b].reshape(3, 3).copy()) for b, _ in feet]
+        p[i, 2] += root[i] - drop
+        d.qpos[2] = p[i, 2]
+        for _ in range(30):
+            mujoco.mj_kinematics(m, d)
+            mujoco.mj_comPos(m, d)
+            error = 0.0
+            for (b, joints), (x, R) in zip(feet, goal):
+                E = R @ d.xmat[b].reshape(3, 3).T
+                e = np.r_[x - d.xpos[b], 0.3 * 0.5 * np.array([E[2, 1] - E[1, 2], E[0, 2] - E[2, 0], E[1, 0] - E[0, 1]])]
+                mujoco.mj_jacBody(m, d, jacp, jacr, b)
+                dofs = m.jnt_dofadr[joints]
+                A = np.vstack((jacp[:, dofs], 0.3 * jacr[:, dofs]))
+                step = A.T @ np.linalg.solve(A @ A.T + 1e-5 * np.eye(6), e)
+                a = m.jnt_qposadr[joints]
+                d.qpos[a] = np.clip(d.qpos[a] + np.clip(step, -0.2, 0.2), *m.jnt_range[joints].T)
+                error = max(error, np.linalg.norm(e[:3]))
+            if error < 1e-4:
+                break
+        worst = max(worst, error)
+        q[i] = d.qpos[adr]
+    return p, q, lift, worst
+
+
+def limit_speed(states, limits, share, catch_up=0.1, reach=0.03):
+    """Slow the moments down in which a joint is faster than ``share`` of its motor's speed limit; poses do not change.
+
+    All joints and the root slow down together, smoothly, so that feet on the floor stay where they are. Calmer moments run up to ``catch_up``
+    faster until the motion is back in time, so that it stays with its music. Returns the states and the delay of every frame [s]."""
+    n, (p, R, q) = len(states), split_states(states)
+    allowed = share * np.ones(n)
+    for _ in range(12):  # interpolation and smoothing cut corners: tighten where the result is still too fast
+        fast = np.abs(np.diff(q, axis=0) * FPS / limits).max(1)
+        fast = np.maximum(np.r_[fast, fast[-1]], np.r_[fast[0], fast])
+        rate = np.minimum(allowed / np.maximum(fast, 1e-6), 1 + catch_up)
+        width = int(reach * FPS)
+        rate = gaussian_filter1d(minimum_filter1d(rate, 2 * width + 1, mode="nearest"), width / 2, mode="nearest")
+        at, delay = [0.0], [0.0]
+        while at[-1] < n - 1:
+            now = at[-1]
+            step = min(np.interp(now, np.arange(n), rate), 1 + min(delay[-1] / 1.0, catch_up))
+            at.append(now + step)
+            delay.append(max(delay[-1] + (1 - step) / FPS, 0.0))
+        at[-1] = n - 1.0
+        at, i = np.array(at), np.minimum(np.array(at).astype(int), n - 2)
+        u = (at - i)[:, None]
+        out = [p[i] * (1 - u) + p[i + 1] * u, Slerp(np.arange(n), Rotation.from_matrix(R))(at), q[i] * (1 - u) + q[i + 1] * u]
+        ratio = np.abs(np.diff(out[2], axis=0) * FPS / limits).max(1)
+        if ratio.max() <= share * 1.005:
+            break
+        for t in np.flatnonzero(ratio > share):
+            a = int(at[t])
+            allowed[max(a - 1, 0) : a + 3] = np.minimum(allowed[max(a - 1, 0) : a + 3], allowed[a] * share / ratio[t])
+    p, quat, q = out[0], out[1].as_quat()[:, [3, 0, 1, 2]], out[2]
+    return make_states(p, quat, q), np.array(delay)

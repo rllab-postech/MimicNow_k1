@@ -57,11 +57,7 @@ def main():
         rows[c] = slice(N, N + count[c[1]])
         N += count[c[1]]
     where = lambda f: torch.cat([torch.full((count[c[1]],), bool(f(c)), device=dev) for c in cases])  # noqa: E731
-    noisy, rand, none = (
-        where(lambda c: c[1] != "clean"),
-        where(lambda c: c[1] == "random"),
-        where(lambda c: c[0] == "none"),
-    )
+    noisy, rand, none = (where(lambda c: c[1] != "clean"), where(lambda c: c[1] == "random"), where(lambda c: c[0] == "none"))
     source = {s: where(lambda c, s=s: c[0] == s) for s in args.odometer}
     sim_cfg = make_sim(dev)
     with launch_simulation(sim_cfg, {}), torch.no_grad():
@@ -134,11 +130,7 @@ def main():
         )
         print(
             f"{Path(c[0]).stem:12s} {c[1]:7s}"
-            + " ".join(
-                f"{k} {v:.3f}" if k == "norm_return" else f"{k} {v:.1f}"
-                for k, v in result[-1].items()
-                if not isinstance(v, str)
-            ),
+            + " ".join(f"{k} {v:.3f}" if k == "norm_return" else f"{k} {v:.1f}" for k, v in result[-1].items() if not isinstance(v, str)),
             flush=True,
         )
     Path(args.output).write_text(json.dumps(result, indent=1) + "\n")

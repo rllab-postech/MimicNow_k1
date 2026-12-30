@@ -147,29 +147,12 @@ def render(name, reference, simulated, failed, label, scene, path, source_video=
     with multiprocessing.get_context("spawn").Pool(jobs) as pool:
         pool.starmap(
             render_part,
-            [
-                (name, reference, simulated, failed, label, scene, q, source_video, a, b)
-                for q, a, b in zip(parts, cuts, cuts[1:])
-            ],
+            [(name, reference, simulated, failed, label, scene, q, source_video, a, b) for q, a, b in zip(parts, cuts, cuts[1:])],
         )
     listing = path.with_name(f"{path.stem}.parts.txt")
     listing.write_text("".join(f"file '{q.name}'\n" for q in parts))
     subprocess.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-loglevel",
-            "error",
-            "-f",
-            "concat",
-            "-i",
-            str(listing),
-            "-c",
-            "copy",
-            "-movflags",
-            "+faststart",
-            str(path),
-        ],
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-i", str(listing), "-c", "copy", "-movflags", "+faststart", str(path)],
         check=True,
     )
     for q in (*parts, listing):
@@ -205,9 +188,7 @@ def render_part(name, reference, simulated, failed, label, scene, path, source_v
         renderer.update_scene(data, camera)
         return renderer.render()
 
-    panels = [(f"Reference: {name}", reference)] + (
-        [] if simulated is None else [(f"Physics simulation: {label}", simulated)]
-    )
+    panels = [(f"Reference: {name}", reference)] + ([] if simulated is None else [(f"Physics simulation: {label}", simulated)])
     if source_video:
         panels.insert(0, ("Source video", video_frames(source_video, last - first, first)))
     encoder = subprocess.Popen(
@@ -271,13 +252,10 @@ def main():
     p.add_argument("--clips", nargs="+", help="Clip names (default: all)")
     p.add_argument("--device", default="cuda:0")
     p.add_argument(
-        "--odometer",
-        help="Learned odometer (scripts/train_odometer.py): the policy observes its estimate, not the exact position",
+        "--odometer", help="Learned odometer (scripts/train_odometer.py): the policy observes its estimate, not the exact position"
     )
     p.add_argument("--label", help="Text over the simulation (default: from the checkpoint)")
-    p.add_argument(
-        "--scene", help="MuJoCo scene with the K1's visual meshes (default: the one `python k1.py setup` downloads)"
-    )
+    p.add_argument("--scene", help="MuJoCo scene with the K1's visual meshes (default: the one `python k1.py setup` downloads)")
     p.add_argument("--jobs", type=int, default=1, help="Processes that render parts of the video in parallel")
     p.add_argument("--out-dir", required=True)
     args = p.parse_args()
@@ -308,18 +286,11 @@ def main():
             )
             print(path)
         return
-    label = args.label or (
-        "UNTRAINED (reference PD only)" if args.untrained else f"MimicNow {Path(args.checkpoint).stem}"
-    )
+    label = args.label or ("UNTRAINED (reference PD only)" if args.untrained else f"MimicNow {Path(args.checkpoint).stem}")
     for name, (reference, simulated, failed) in simulate(args).items():
-        np.savez(
-            out / f"{name}.npz", reference=reference, simulated=simulated, failed_step=-1 if failed is None else failed
-        )
+        np.savez(out / f"{name}.npz", reference=reference, simulated=simulated, failed_step=-1 if failed is None else failed)
         render(name, reference, simulated, failed, label, args.scene, out / f"{name}.mp4", args.source_video, args.jobs)
-        print(
-            f"{name}: {'completed' if failed is None else f'failed at {failed / FPS:.2f} s'} -> {out / f'{name}.mp4'}",
-            flush=True,
-        )
+        print(f"{name}: {'completed' if failed is None else f'failed at {failed / FPS:.2f} s'} -> {out / f'{name}.mp4'}", flush=True)
 
 
 if __name__ == "__main__":

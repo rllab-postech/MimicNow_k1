@@ -56,14 +56,11 @@ def main():
             continue
         centre = (np.arange(a, b) * lift[a:b]).sum() / lift[a:b].sum()
         t = np.arange(max(int(centre - air), 0), min(int(centre + air) + 2, N))
-        out[t] = np.maximum(
-            out[t], np.maximum(peak * (1 - ((t - centre) / (air / 2)) ** 2), 0)
-        )  # the flight's parabola
+        out[t] = np.maximum(out[t], np.maximum(peak * (1 - ((t - centre) / (air / 2)) ** 2), 0))  # the flight's parabola
         hops.append((float(centre / fps), float(peak)))
     np.savez(args.output, hops=np.array(hops).reshape(-1, 2), lift=out, fps=fps)
     print(
-        f"{100 * scale:.3f} cm per pixel; {len(hops)} hops"
-        + (f", median {100 * np.median([h for _, h in hops]):.1f} cm" if hops else "")
+        f"{100 * scale:.3f} cm per pixel; {len(hops)} hops" + (f", median {100 * np.median([h for _, h in hops]):.1f} cm" if hops else "")
     )
     print("hops (s, cm):", [(round(t, 1), round(100 * h, 1)) for t, h in hops])
 

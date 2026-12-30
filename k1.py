@@ -40,10 +40,18 @@ def run(*command, **env):
         sys.exit(f"\nThis step failed (exit code {code}): {' '.join(shown)}")
 
 
+def script(path, *args, **options):
+    """Run a script of this repository; options are its --options, True for one without a value."""
+    flags = []
+    for name, value in options.items():
+        values = [] if value is True else value if isinstance(value, (list, tuple)) else [value]
+        flags += [f"--{name.replace('_', '-')}", *values]
+    run(PYTHON, path, *args, *flags, MIMICNOW_ROBOT="k1")
+
+
 def have_meshes():
     return any(
-        (p / "ai_sapiens" / MESHES[0] / "scene.xml").is_file()
-        for p in (ROOT / "third_party", ROOT.parent / "cyclo_lab/third_party")
+        (p / "ai_sapiens" / MESHES[0] / "scene.xml").is_file() for p in (ROOT / "third_party", ROOT.parent / "cyclo_lab/third_party")
     )
 
 
@@ -61,7 +69,7 @@ class Motion:
     def prepare(self):
         if self.dance and not (self.store / "library.json").exists():
             files = [ROOT / f"data/k1_dances/dance{i}.npz" for i in (1, 2)]
-            run(PYTHON, "tools/prepare_k1.py", "--motions", *files, MIMICNOW_ROBOT="k1")
+            script("tools/prepare_k1.py", motions=files)
         self.correct()
         if not (self.store / "library.json").exists() or not self.config.exists():
             sys.exit(f"There is no motion {self.name!r}. Make it with: python k1.py video clip.mp4 --name {self.name}")
@@ -75,9 +83,9 @@ class Motion:
         taxonomy = ROOT / f"configs/curricula/{'k1_categories' if self.dance else 'k1_' + self.name}.json"
         train = self.store / "train"
         if train.exists():  # first, as it is cut from the motion that the second call replaces
-            run(PYTHON, "tools/prepare_k1.py", "--motions", self.store, "--store", train, "--taxonomy", taxonomy, "--split", 12, MIMICNOW_ROBOT="k1")
+            script("tools/prepare_k1.py", motions=self.store, store=train, taxonomy=taxonomy, split=12)
             taxonomy = self.store / "taxonomy.json"
-        run(PYTHON, "tools/prepare_k1.py", "--motions", self.store, "--store", self.store, "--taxonomy", taxonomy, MIMICNOW_ROBOT="k1")
+        script("tools/prepare_k1.py", motions=self.store, store=self.store, taxonomy=taxonomy)
 
     def runs(self):
         """Finished runs, oldest first."""
@@ -91,14 +99,14 @@ class Motion:
     def newest(self, position=None):
         """The newest run; position=True or False: only policies that do or do not observe their position."""
         found = [
-            r
-            for r in self.runs()
-            if position is None or position == bool(json.loads((r / "args.json").read_text()).get("root_feedback"))
+            r for r in self.runs() if position is None or position == bool(json.loads((r / "args.json").read_text()).get("root_feedback"))
         ]
         if not found and self.runs() and position:
             sys.exit(f"No policy of {self.name!r} observes its position. Train one: python k1.py train {self.name} --know-position")
         if not found and self.runs():
-            sys.exit(f"No policy of {self.name!r} runs on the robot (they need to know their position). Train one: python k1.py train {self.name}")
+            sys.exit(
+                f"No policy of {self.name!r} runs on the robot (they need to know their position). Train one: python k1.py train {self.name}"
+            )
         if not found:
             sys.exit(f"{self.name!r} is not trained yet: python k1.py train {self.name}")
         return found[-1]
@@ -107,7 +115,10 @@ class Motion:
         """The config of a run. The position is an input only on request: a real robot does not know it (older configs have it on)."""
         text = re.sub(r"(?m)^(root_feedback|reward_root_pos_std):.*\n?", "", self.config.read_text())
         if position:
-            text = text.rstrip() + "\n\n# Observe the horizontal offset to the reference, up to 0.3 m\nroot_feedback: 0.3\nreward_root_pos_std: 0.15\n"
+            text = (
+                text.rstrip()
+                + "\n\n# Observe the horizontal offset to the reference, up to 0.3 m\nroot_feedback: 0.3\nreward_root_pos_std: 0.15\n"
+            )
         if not self.dance:  # older configs keep the hands only 1 cm away from the body, at a lower cost
             for key, value in (("admissible_cost", 0.3), ("admissible_margin", 0.02), ("admissible_floor", 0.02)):
                 text = re.sub(rf"(?m)^{key}: (0\.1|0\.01)\b.*", f"{key}: {value}", text)
@@ -130,20 +141,7 @@ class Motion:
 def record(checkpoint, motion, out, *options):
     source = ["--source-video", motion.source] if motion.source.exists() else []
     jobs = max(min((os.cpu_count() or 2) // 4, 5), 1)
-    run(
-        PYTHON,
-        "scripts/record_video.py",
-        "--checkpoint",
-        checkpoint,
-        "--motion-dir",
-        motion.store,
-        "--out-dir",
-        out,
-        "--jobs",
-        jobs,
-        *source,
-        *options,
-    )
+    script("scripts/record_video.py", *source, *options, checkpoint=checkpoint, motion_dir=motion.store, out_dir=out, jobs=jobs)
     print("\nVideos:", *sorted(str(p.relative_to(ROOT)) for p in Path(out).glob("*.mp4")), sep="\n  ")
 
 
@@ -153,17 +151,10 @@ def check(args):
     def item(good, text, fix="", needed=True):
         nonlocal ok
         ok &= good or not needed
-        print(
-            f"[{'ok' if good else 'MISSING' if needed else 'optional'}] {text}"
-            + ("" if good or not fix else f"\n     -> {fix}")
-        )
+        print(f"[{'ok' if good else 'MISSING' if needed else 'optional'}] {text}" + ("" if good or not fix else f"\n     -> {fix}"))
 
     gpu = (
-        subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,memory.total,memory.used", "--format=csv,noheader"],
-            capture_output=True,
-            text=True,
-        )
+        subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,memory.used", "--format=csv,noheader"], capture_output=True, text=True)
         if shutil.which("nvidia-smi")
         else None
     )
@@ -175,20 +166,12 @@ def check(args):
     )
     item(PYTHON.exists(), "Python environment .venv", "tools/setup_env.sh")
     if PYTHON.exists() and works:
-        torch = subprocess.run(
-            [PYTHON, "-c", "import torch, isaaclab; assert torch.cuda.is_available()"], capture_output=True, text=True
-        )
-        item(
-            torch.returncode == 0,
-            "PyTorch sees the GPU, Isaac Lab is installed",
-            (torch.stderr.strip().splitlines() or [""])[-1],
-        )
+        torch = subprocess.run([PYTHON, "-c", "import torch, isaaclab; assert torch.cuda.is_available()"], capture_output=True, text=True)
+        item(torch.returncode == 0, "PyTorch sees the GPU, Isaac Lab is installed", (torch.stderr.strip().splitlines() or [""])[-1])
     for tool in ("ffmpeg", "git", "gcc"):
         item(shutil.which(tool) is not None, tool, f"sudo apt install {tool}")
     item(have_meshes(), "K1 meshes for the videos", "python k1.py setup")
-    tools = (VIDEO_HOME / "GEM-X-nvlabs/.venv").exists() and (
-        VIDEO_HOME / "GEM-X/third_party/soma-retargeter/.venv"
-    ).exists()
+    tools = (VIDEO_HOME / "GEM-X-nvlabs/.venv").exists() and (VIDEO_HOME / "GEM-X/third_party/soma-retargeter/.venv").exists()
     item(tools, "tools for motions from videos", "python k1.py setup --video   (about 16 GB)", needed=False)
     free = shutil.disk_usage(ROOT).free / 1e9
     item(free > 20, f"free disk space: {free:.0f} GB", "at least 20 GB, 40 GB with the video tools")
@@ -200,18 +183,10 @@ def setup(args):
         sys.exit("First install the Python environment: tools/setup_env.sh")
     if not have_meshes():
         target = ROOT / "third_party/ai_sapiens"
-        run(
-            "git",
-            "clone",
-            "-q",
-            "--filter=blob:none",
-            "--no-checkout",
-            "https://github.com/ROBOTIS-GIT/ai_sapiens.git",
-            target,
-        )
+        run("git", "clone", "-q", "--filter=blob:none", "--no-checkout", "https://github.com/ROBOTIS-GIT/ai_sapiens.git", target)
         run("git", "-C", target, "sparse-checkout", "set", *MESHES)
         run("git", "-C", target, "checkout", "-q", AI_SAPIENS_COMMIT, GIT_LFS_SKIP_SMUDGE="1")
-        run(PYTHON, "tools/video/fetch_lfs.py", target, "ROBOTIS-GIT/ai_sapiens", *MESHES)
+        script("tools/video/fetch_lfs.py", target, "ROBOTIS-GIT/ai_sapiens", *MESHES)
     if args.video:
         run("tools/video/setup.sh")
     print("\nReady. Try: python k1.py demo")
@@ -224,7 +199,7 @@ def demo(args):
 
 
 def video(args, rest):
-    run(PYTHON, "tools/video/video_to_k1.py", args.clip, "--name", args.name, *rest)
+    script("tools/video/video_to_k1.py", args.clip, *rest, name=args.name)
     print(f"\nLook at the preview first. If the motion is right: python k1.py train {args.name}")
 
 
@@ -236,38 +211,16 @@ def train(args):
     minutes = args.minutes or (30 if motion.dance else 45)
     out = motion.new_run()
     config = motion.run_config(out, args.know_position)
-    run(
-        PYTHON,
-        "scripts/train.py",
-        "--config",
-        config,
-        "--run-dir",
-        out,
-        "--cache-dir",
-        "runs/code_cache",
-        "--max-wall-seconds",
-        round(60 * minutes),
-        "--seed",
-        args.seed,
+    script(
+        "scripts/train.py", config=config, run_dir=out, cache_dir="runs/code_cache", max_wall_seconds=round(60 * minutes), seed=args.seed
     )
     result = out / "evaluation.json"
-    run(
-        PYTHON,
-        "scripts/evaluate.py",
-        "--checkpoint",
-        out / "final.pt",
-        "--motion-dir",
-        motion.store,
-        "--output",
-        result,
-    )
+    script("scripts/evaluate.py", checkpoint=out / "final.pt", motion_dir=motion.store, output=result)
     record(out / "final.pt", motion, out / "videos")
     print("\nScore over the whole motion (1 is perfect):")
     for name, r in json.loads(result.read_text())["per_clip_precise"].items():
         end = f"FELL after {r['first_failure_seconds']:.1f} s" if r["failed"] else "completed"
-        print(
-            f"  {name}: {end}, score {r['norm_return']:.3f}, body position error {100 * r['body_position_rmse_m']:.1f} cm"
-        )
+        print(f"  {name}: {end}, score {r['norm_return']:.3f}, body position error {100 * r['body_position_rmse_m']:.1f} cm")
     print(
         f"\nThis policy observes its position: simulation only. Next: python k1.py odometer {motion.name}"
         if args.know_position
@@ -285,13 +238,15 @@ def export(args):
     motion = Motion(args.name)
     motion.prepare()
     checkpoint, out = robot_files(motion)
-    run(PYTHON, "scripts/export_robot_policy.py", "--checkpoint", checkpoint, "--motion-dir", motion.store, "--name", motion.name, "--out-dir", out)
+    script("scripts/export_robot_policy.py", checkpoint=checkpoint, motion_dir=motion.store, name=motion.name, out_dir=out)
     folder = out / f"mimic/rllab_{motion.name}"
     seconds = max(sum(1 for _ in open(f)) for f in (folder / "params").glob("*.csv")) / 50
     robots = min(1.0, max(30 / seconds, 0.12))  # motions of minutes: fewer robots per case
     print("\nTesting the exported files in MuJoCo" + (" (some minutes)" if seconds > 30 else ""))
-    run(PYTHON, "scripts/test_robot_policy.py", folder, "--robots", round(robots, 2), "--video")
-    print(f"\nFiles for the robot: {out.relative_to(ROOT)}\nPut them on the K1: python k1.py deploy {motion.name} --host root@k1-SERIAL.local   (docs/ROBOT_ko.md; start on the gantry)")
+    script("scripts/test_robot_policy.py", folder, robots=round(robots, 2), video=True)
+    print(
+        f"\nFiles for the robot: {out.relative_to(ROOT)}\nPut them on the K1: python k1.py deploy {motion.name} --host root@k1-SERIAL.local   (docs/ROBOT_ko.md; start on the gantry)"
+    )
 
 
 def deploy(args):
@@ -341,15 +296,7 @@ def odometer(args):
     run(*tool, "fit", "--data", out / "data_1.pt", out / "data_2.pt", "--steps", 9000, "--output", out / "odometer.pt")
     for name in ("data_1.pt", "data_2.pt", "first.pt"):
         (out / name).unlink()
-    run(
-        PYTHON,
-        "scripts/evaluate_odometer.py",
-        *policy,
-        "--odometer",
-        out / "odometer.pt",
-        "--output",
-        out / "drift.json",
-    )
+    script("scripts/evaluate_odometer.py", *policy, odometer=out / "odometer.pt", output=out / "drift.json")
     print(f"\nVideo with the odometer: python k1.py play {args.name} --odometer")
 
 

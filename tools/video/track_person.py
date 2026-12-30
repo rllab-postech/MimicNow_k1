@@ -24,10 +24,7 @@ def colours(p):
     if p.size == 0:
         return np.zeros(40, np.float32)
     h = cv2.cvtColor(p, cv2.COLOR_BGR2HSV)
-    z = np.r_[
-        cv2.calcHist([h], [0, 1], None, [8, 4], [0, 180, 0, 256]).ravel(),
-        cv2.calcHist([h], [2], None, [8], [0, 256]).ravel(),
-    ]
+    z = np.r_[cv2.calcHist([h], [0, 1], None, [8, 4], [0, 180, 0, 256]).ravel(), cv2.calcHist([h], [2], None, [8], [0, 256]).ravel()]
     return z / max(z.sum(), 1)
 
 

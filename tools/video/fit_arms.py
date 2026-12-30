@@ -28,11 +28,7 @@ from mimicnow.robot import JOINT_NAMES, MJCF_PATH  # noqa: E402
 TO_ROBOT = np.array([[0.0, 0, 1], [1, 0, 0], [0, 1, 0]])  # SOMA (Y up, facing Z) -> robot world (Z up, facing X)
 ARM = ("shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_roll")
 AXES = np.array([[0.0, 1, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0]])
-BODY = (
-    "pelvis",
-    "torso_link",
-    *(f"{s}_{b}_link" for s in ("left", "right") for b in ("hip_pitch", "hip_roll", "hip_yaw", "knee")),
-)
+BODY = ("pelvis", "torso_link", *(f"{s}_{b}_link" for s in ("left", "right") for b in ("hip_pitch", "hip_roll", "hip_yaw", "knee")))
 CONTACT = 2000.0  # weight of a missing metre of distance, squared, against the directions
 unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)  # noqa: E731
 
@@ -110,16 +106,12 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("soma"), p.add_argument("input"), p.add_argument("output")
     p.add_argument("--smooth", type=float, default=0.2)
-    p.add_argument(
-        "--fast", type=float, default=8.0, help="Joint speed [rad/s] above which the smoothness term stiffens"
-    )
+    p.add_argument("--fast", type=float, default=8.0, help="Joint speed [rad/s] above which the smoothness term stiffens")
     p.add_argument("--rounds", type=int, default=25, help="Rounds of the collision correction")
     p.add_argument("--prior", type=float, default=0.002)
     p.add_argument("--hand", type=float, default=0.3, help="Weight of the palm direction (arm directions: 1)")
     p.add_argument("--elbow-bias", type=float, default=15.0)
-    p.add_argument(
-        "--gap", type=float, default=0.01, help="Smallest distance [m] between an arm and the trunk or a leg"
-    )
+    p.add_argument("--gap", type=float, default=0.01, help="Smallest distance [m] between an arm and the trunk or a leg")
     args = p.parse_args()
     z, x = np.load(args.soma, allow_pickle=False), np.loadtxt(args.input, delimiter=",")
     names, P = [str(n) for n in z["names"]], z["transforms"][..., :3, 3].astype(np.float64) @ TO_ROBOT.T
@@ -148,9 +140,7 @@ def main():
     lateral = unit((joint("LeftLeg") - joint("RightLeg")) * [1, 1, 0])
     side_ = unit(pelvis * [1, 1, 0])
     turn = np.degrees(np.arctan2(lateral[:, 0] * side_[:, 1] - lateral[:, 1] * side_[:, 0], (lateral * side_).sum(1)))
-    quarter = (
-        round(np.degrees(np.angle(np.exp(1j * np.radians(turn)).mean())) / 90) * 90
-    )  # the two worlds differ by quarter turns
+    quarter = round(np.degrees(np.angle(np.exp(1j * np.radians(turn)).mean())) / 90) * 90  # the two worlds differ by quarter turns
     off = np.abs((turn - quarter + 180) % 360 - 180)
     print(f"robot world turned by {quarter} deg; pelvis headings then differ by {np.median(off):.1f} deg (median)")
     if np.median(off) > 10:

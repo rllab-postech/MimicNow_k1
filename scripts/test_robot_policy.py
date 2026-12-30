@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import sys
 
+import mujoco
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,7 +45,10 @@ CASES = {
     "motor gains +-20%": (16, dict(gains=0.2)),
     "mass +-10%, centre +-3 cm": (16, dict(mass=0.1, com=0.03)),
     "pushes 0.5 m/s": (16, dict(push=0.5)),
-    "everything at once": (48, dict(stand=True, delay=(4, 16), noise=0.5, friction=(0.4, 1.0), gains=0.1, mass=0.05, com=0.02, offset=0.01, push=0.3)),
+    "everything at once": (
+        48,
+        dict(stand=True, delay=(4, 16), noise=0.5, friction=(0.4, 1.0), gains=0.1, mass=0.05, com=0.02, offset=0.01, push=0.3),
+    ),
 }
 
 
@@ -56,211 +60,226 @@ def find_model():
     raise SystemExit("ROBOTIS's K1 model is missing: run `python k1.py setup`")
 
 
-def test(folder, motion_file, args):
-    import mujoco
+def sole_height(m, d):
+    """Lowest point of the feet [m]."""
+    feet = [g for g in range(m.ngeom) if m.geom_contype[g] and "ankle_roll" in m.body(m.geom_bodyid[g]).name]
+    corners = lambda g: m.mesh_vert[m.mesh_vertadr[m.geom_dataid[g]] :][: m.mesh_vertnum[m.geom_dataid[g]]]  # noqa: E731
+    return min((corners(g) @ d.geom_xmat[g].reshape(3, 3)[2]).min() + d.geom_xpos[g, 2] for g in feet)
 
-    title = motion_file.stem
-    robots = [(case, k, dict(s)) for case, (n, s) in CASES.items() for k in range(max(round(n * args.robots), 1))]
-    N, rng = len(robots), np.random.default_rng(args.seed)
-    policy = PolicyInput(folder / "params/sim2real.yaml", motion_file, N)
-    network, ref, joints = load_network(folder / "exported/policy.onnx"), policy.motion, policy.joints
-    J = len(joints)
-    base = mujoco.MjModel.from_xml_path(find_model())
-    base.opt.timestep = 0.002
-    qadr = np.array([base.jnt_qposadr[base.joint(j).id] for j in joints])
-    vadr = np.array([base.jnt_dofadr[base.joint(j).id] for j in joints])
-    act = np.array([base.actuator(f"{j}_motor").id for j in joints])
-    small = np.array([any(k in j for k in SMALL_JOINTS) for j in joints])
-    limit, speed_limit = np.where(small, SMALL, LARGE), np.where(small, SPEED["small"], SPEED["large"])
-    ankles, table = np.array([k for k, j in enumerate(joints) if "ankle_pitch" in j]), np.array(ANKLE)
-    base.actuator_biastype[act] = mujoco.mjtBias.mjBIAS_AFFINE
-    base.actuator_ctrllimited[act] = 0
-    imu_quat, imu_gyro = base.sensor("imu_quat").adr[0], base.sensor("imu_gyro").adr[0]
-    draw = lambda half: rng.uniform(-half, half)  # noqa: E731
 
-    models, datas, delays, noises, offsets, pushes = [], [], np.zeros(N, int), np.zeros(N), np.zeros((N, J)), np.zeros(N)
-    for i, (_, k, s) in enumerate(robots):
-        m = copy.copy(base)
-        gain = 1 + (rng.uniform(-s["gains"], s["gains"], (2, J)) if "gains" in s else 0) * np.ones((2, J))
-        m.actuator_biasprm[act, 1], m.actuator_biasprm[act, 2] = -policy.kp * gain[0], -policy.kd * gain[1]
-        friction = rng.uniform(*s["friction"]) if "friction" in s else 1.0
-        m.geom_friction[:, 0] = friction
-        if "mass" in s:
-            scale = 1 + draw(s["mass"])
+class Robots:
+    """The simulated robots of all cases: each has its own model with its faults, and follows the targets it is given."""
+
+    def __init__(self, robots, policy, rng):
+        N, self.policy, self.joints = len(robots), policy, policy.joints
+        J = len(self.joints)
+        base = mujoco.MjModel.from_xml_path(find_model())
+        base.opt.timestep = 0.002
+        self.qadr = np.array([base.jnt_qposadr[base.joint(j).id] for j in self.joints])
+        self.vadr = np.array([base.jnt_dofadr[base.joint(j).id] for j in self.joints])
+        self.act = np.array([base.actuator(f"{j}_motor").id for j in self.joints])
+        base.actuator_biastype[self.act] = mujoco.mjtBias.mjBIAS_AFFINE
+        base.actuator_ctrllimited[self.act] = 0
+        self.imu = base.sensor("imu_quat").adr[0], base.sensor("imu_gyro").adr[0]
+        small = np.array([any(k in j for k in SMALL_JOINTS) for j in self.joints])
+        self.torque_limit = np.where(small, SMALL, LARGE)
+        self.speed_limit = np.where(small, SPEED["small"], SPEED["large"])
+        self.ankles, self.ankle_limit = np.array([k for k, j in enumerate(self.joints) if "ankle_pitch" in j]), np.array(ANKLE)
+        self.delays, self.noises, self.pushes, self.offsets = np.zeros(N, int), np.zeros(N), np.zeros(N), np.zeros((N, J))
+        self.models, self.datas = [], []
+        for i, (_, number, faults) in enumerate(robots):
+            m = self.faulty_model(base, faults, rng)
+            heading = rng.uniform(-np.pi, np.pi) if number else 0.0  # the robot does not know the motion's heading
+            self.models.append(m), self.datas.append(self.start(m, heading, faults.get("stand", False)))
+            delay = faults.get("delay", 0)
+            self.delays[i] = round((rng.uniform(*delay) if isinstance(delay, tuple) else delay) / 2)
+            self.noises[i], self.pushes[i] = faults.get("noise", 0), faults.get("push", 0)
+            self.offsets[i] = rng.uniform(-faults["offset"], faults["offset"], J) if "offset" in faults else 0
+        self.current = np.array([d.qpos[self.qadr] for d in self.datas])  # targets the motors follow
+        self.peak_torque, self.peak_speed, self.saturated = np.zeros((N, J)), np.zeros((N, J)), np.zeros((N, J))
+        self.hard, self.quick = np.zeros((N, J)), np.zeros((N, J))  # steps above 90% of the torque and of the speed limit
+
+    def faulty_model(self, base, faults, rng):
+        m, J = copy.copy(base), len(self.joints)
+        gain = 1 + (rng.uniform(-faults["gains"], faults["gains"], (2, J)) if "gains" in faults else 0) * np.ones((2, J))
+        m.actuator_biasprm[self.act, 1], m.actuator_biasprm[self.act, 2] = -self.policy.kp * gain[0], -self.policy.kd * gain[1]
+        m.geom_friction[:, 0] = rng.uniform(*faults["friction"]) if "friction" in faults else 1.0
+        if "mass" in faults:
+            scale = 1 + rng.uniform(-faults["mass"], faults["mass"])
             m.body_mass[:] *= scale
             m.body_inertia[:] *= scale
-        if "com" in s:
-            m.body_ipos[m.body("torso_link").id] += rng.uniform(-s["com"], s["com"], 3)
-        d = mujoco.MjData(m)
-        q0 = policy.default if s.get("stand") else ref.q[0]
-        d.qpos[qadr] = q0
-        heading = rng.uniform(-np.pi, np.pi) if k else 0.0  # the robot does not know the motion's heading
-        turn = np.array([np.cos(heading / 2), 0, 0, np.sin(heading / 2)])
-        start = np.zeros(4)
-        if s.get("stand"):
-            start[:] = 1, 0, 0, 0
-        else:
-            mujoco.mju_mat2Quat(start, ref.R[0].ravel())
-        mujoco.mju_mulQuat(d.qpos[3:7], turn, start)
-        d.qpos[:3] = 0, 0, ref.p[0, 2]
-        if s.get("stand"):  # stand on the floor
+        if "com" in faults:
+            m.body_ipos[m.body("torso_link").id] += rng.uniform(-faults["com"], faults["com"], 3)
+        return m
+
+    def start(self, m, heading, stand):
+        """In the first frame of the motion, moving like it; or standing still on the floor."""
+        d, ref = mujoco.MjData(m), self.policy.motion
+        turn, first = np.array([np.cos(heading / 2), 0, 0, np.sin(heading / 2)]), np.array([1.0, 0, 0, 0])
+        if not stand:
+            mujoco.mju_mat2Quat(first, ref.R[0].ravel())
+        mujoco.mju_mulQuat(d.qpos[3:7], turn, first)
+        d.qpos[:3], d.qpos[self.qadr] = (0, 0, ref.p[0, 2]), self.policy.default if stand else ref.q[0]
+        if stand:
             mujoco.mj_forward(m, d)
-            feet = [g for g in range(m.ngeom) if m.geom_contype[g] and "ankle_roll" in m.body(m.geom_bodyid[g]).name]
-            low = min(
-                (m.mesh_vert[m.mesh_vertadr[m.geom_dataid[g]] :][: m.mesh_vertnum[m.geom_dataid[g]]] @ d.geom_xmat[g].reshape(3, 3)[2]).min()
-                + d.geom_xpos[g, 2]
-                for g in feet
-            )
-            d.qpos[2] -= low
+            d.qpos[2] -= sole_height(m, d)
         else:
-            R0 = quat_to_mat(turn[None])[0]
-            d.qvel[:3], d.qvel[3:6], d.qvel[vadr] = R0 @ ref.v[0], ref.R[0].T @ ref.w[0], ref.qd[0]
+            d.qvel[:3] = quat_to_mat(turn[None])[0] @ ref.v[0]
+            d.qvel[3:6], d.qvel[self.vadr] = ref.R[0].T @ ref.w[0], ref.qd[0]
         mujoco.mj_forward(m, d)
-        delay = s.get("delay", 0)
-        delays[i] = round((rng.uniform(*delay) if isinstance(delay, tuple) else delay) / 2)
-        noises[i], pushes[i] = s.get("noise", 0), s.get("push", 0)
-        offsets[i] = rng.uniform(-s["offset"], s["offset"], J) if "offset" in s else 0
-        models.append(m), datas.append(d)
+        return d
 
-    current = np.array([d.qpos[qadr] for d in datas])  # targets the motors follow
-    peak_torque, peak_speed, saturated = np.zeros((N, J)), np.zeros((N, J)), np.zeros((N, J))
-    hard, quick = np.zeros((N, J)), np.zeros((N, J))  # steps above 90% of the torque and of the speed limit
-    raw_peak, jump, jump_at = np.zeros(N), np.zeros(N), np.zeros((N, 2), int)
-    fell, stopped = np.full(N, -1), np.full(N, -1)
-    T = len(ref) - 1
-    joint_error, height_error, track = np.zeros((N, T)), np.zeros((N, T)), []
-
-    def advance(i, target):
-        m, d = models[i], datas[i]
+    def advance(self, i, target):
+        """20 ms of robot ``i``; the target arrives within the tick, whole ticks of delay are the caller's."""
+        m, d = self.models[i], self.datas[i]
         for step in range(10):
-            if step == delays[i] % 10:
-                current[i] = target
-            angle = np.degrees(d.qpos[qadr[ankles]])
-            bound = limit.copy()
-            bound[ankles] = table[np.clip(np.round(angle + 47).astype(int), 0, len(table) - 1)]
+            if step == self.delays[i] % 10:
+                self.current[i] = target
+            angle = np.degrees(d.qpos[self.qadr[self.ankles]])
+            bound = self.torque_limit.copy()
+            bound[self.ankles] = self.ankle_limit[np.clip(np.round(angle + 47).astype(int), 0, len(self.ankle_limit) - 1)]
             # a motor cannot push further in the direction it already turns at its speed limit (fades out over the last 10%)
-            speed = d.qvel[vadr] / speed_limit
+            speed = d.qvel[self.vadr] / self.speed_limit
             push, pull = bound * np.clip((1 - speed) / 0.1, 0, 1), bound * np.clip((1 + speed) / 0.1, 0, 1)
-            m.actuator_forcerange[act] = np.stack((-pull, push), 1)
-            d.ctrl[act] = -m.actuator_biasprm[act, 1] * (current[i] + offsets[i])
+            m.actuator_forcerange[self.act] = np.stack((-pull, push), 1)
+            d.ctrl[self.act] = -m.actuator_biasprm[self.act, 1] * (self.current[i] + self.offsets[i])
             mujoco.mj_step(m, d)
-            force = np.abs(d.actuator_force[act])
-            peak_torque[i] = np.maximum(peak_torque[i], force)
-            saturated[i] += force > 0.99 * bound
-            hard[i] += force > 0.9 * bound
-            quick[i] += np.abs(d.qvel[vadr]) > 0.9 * speed_limit
-            peak_speed[i] = np.maximum(peak_speed[i], np.abs(d.qvel[vadr]))
+            force, speed = np.abs(d.actuator_force[self.act]), np.abs(d.qvel[self.vadr])
+            self.peak_torque[i] = np.maximum(self.peak_torque[i], force)
+            self.peak_speed[i] = np.maximum(self.peak_speed[i], speed)
+            self.saturated[i] += force > 0.99 * bound
+            self.hard[i] += force > 0.9 * bound
+            self.quick[i] += speed > 0.9 * self.speed_limit
 
+    def sensors(self, rng):
+        """Orientation, angular velocity, joint angles and speeds as the robots measure them, and the true orientation."""
+        a, b = self.imu
+        quat, gyro = (np.array([d.sensordata[k : k + n] for d in self.datas]) for k, n in ((a, 4), (b, 3)))
+        q, qd = self.angles() - self.offsets, np.array([d.qvel[self.vadr] for d in self.datas])
+        noisy = lambda x, size: x + self.noises[:, None] * size * rng.uniform(-1, 1, x.shape)  # noqa: E731
+        q, qd, gyro = noisy(q, 0.01), noisy(qd, 0.5), noisy(gyro, 0.2)
+        return noisy(quat, 0.01), gyro, q, qd, quat
+
+    def angles(self):
+        return np.array([d.qpos[self.qadr] for d in self.datas])
+
+    def push(self, rng):
+        for i in np.flatnonzero(self.pushes):
+            a = rng.uniform(0, 2 * np.pi)
+            self.datas[i].qvel[:2] += self.pushes[i] * np.array([np.cos(a), np.sin(a)])
+
+
+def test(folder, motion_file, args):
+    title, rng = motion_file.stem, np.random.default_rng(args.seed)
+    cases = [(case, k, faults) for case, (n, faults) in CASES.items() for k in range(max(round(n * args.robots), 1))]
+    N, names = len(cases), np.array([c[0] for c in cases])
+    policy, network = PolicyInput(folder / "params/sim2real.yaml", motion_file, N), load_network(folder / "exported/policy.onnx")
+    ref, robots = policy.motion, Robots(cases, policy, rng)
+    T = len(ref) - 1
+    raw_peak, jump, jump_at = np.zeros(N), np.zeros(N), np.zeros((N, 2), int)
+    fell, stopped, joint_error, track = np.full(N, -1), np.full(N, -1), np.full((N, T), np.nan), []
     waiting, previous = [[] for _ in range(N)], None
     with ThreadPoolExecutor(args.threads) as pool:
         for t in range(T):
             if t and t % 1500 == 0:
                 print(f"  {t / 50:.0f} of {T / 50:.0f} s, {(fell < 0).sum()} of {N} robots standing", flush=True)
-            quat = np.array([d.sensordata[imu_quat : imu_quat + 4] for d in datas])
-            gyro = np.array([d.sensordata[imu_gyro : imu_gyro + 3] for d in datas])
-            q, qd = np.array([d.qpos[qadr] for d in datas]) - offsets, np.array([d.qvel[vadr] for d in datas])
-            n = noises[:, None]
-            q_, qd_, gyro_ = (
-                q + n * 0.01 * rng.uniform(-1, 1, q.shape),
-                qd + n * 0.5 * rng.uniform(-1, 1, q.shape),
-                gyro + n * 0.2 * rng.uniform(-1, 1, gyro.shape),
-            )
-            quat_ = quat + n * 0.01 * rng.uniform(-1, 1, quat.shape)
-            action = network(policy(quat_, gyro_, q_, qd_))
+            true_q = robots.angles() - robots.offsets
+            *measured, quat = robots.sensors(rng)
+            action = network(policy(*measured))
             if t == 0:  # the runtime refuses to start leaning differently from the first frame
                 lean = np.arccos(np.clip((quat_to_mat(quat)[:, 2] * ref.R[0][2]).sum(1), -1, 1))
                 if (lean > ENTRY_TILT).any():
                     print(f"  the first frame leans {np.degrees(lean.max()):.0f} deg from standing: the robot will refuse to start")
             target = policy.target(action)
-            step_size = np.abs(target - (q if previous is None else previous))
-            fault = (np.abs(target) > POSITION_LIMIT).any(1) | ((np.abs(action) >= RAW_ACTION_LIMIT) & (step_size >= ACTION_JUMP)).any(1)
+            step = np.abs(target - (true_q if previous is None else previous))
+            previous = target.copy()
+            # what the robot's own software stops at
+            fault = (np.abs(target) > POSITION_LIMIT).any(1) | ((np.abs(action) >= RAW_ACTION_LIMIT) & (step >= ACTION_JUMP)).any(1)
             stopped = np.where((stopped < 0) & fault & (fell < 0), t, stopped)
             raw_peak = np.maximum(raw_peak, np.abs(action).max(1) * (fell < 0))
-            larger = (step_size.max(1) > jump) & (fell < 0)
-            jump_at[larger] = np.stack((np.full(N, t), step_size.argmax(1)), 1)[larger]
-            jump = np.where(larger, step_size.max(1), jump)
-            previous = target.copy()
-            for i in range(N):  # whole ticks of delay; the rest within the tick
+            larger = (step.max(1) > jump) & (fell < 0)
+            jump_at[larger] = np.stack((np.full(N, t), step.argmax(1)), 1)[larger]
+            jump = np.where(larger, step.max(1), jump)
+            for i in range(N):
                 waiting[i].append(target[i])
-            apply = np.array([waiting[i][max(len(waiting[i]) - 1 - delays[i] // 10, 0)] for i in range(N)])
+            late = np.array([waiting[i][max(t - robots.delays[i] // 10, 0)] for i in range(N)])
             if t % 150 == 75:
-                for i in np.flatnonzero(pushes):
-                    a = rng.uniform(0, 2 * np.pi)
-                    datas[i].qvel[:2] += pushes[i] * np.array([np.cos(a), np.sin(a)])
-            list(pool.map(advance, range(N), apply))
-            z, R = np.array([d.qpos[2] for d in datas]), quat_to_mat(np.array([d.qpos[3:7] for d in datas]))
-            settled = t >= (50 if len(ref) > 100 else 0)
+                robots.push(rng)
+            list(pool.map(robots.advance, range(N), late))
+            z, R = np.array([d.qpos[2] for d in robots.datas]), quat_to_mat(np.array([d.qpos[3:7] for d in robots.datas]))
+            q = robots.angles()
             down = (np.abs(z - ref.p[t + 1, 2]) > 0.25) | (np.abs(R[:, 2, 2] - ref.R[t + 1][2, 2]) > 0.8)
             fell = np.where((fell < 0) & down, t + 1, fell)
-            joint_error[:, t] = np.degrees(np.abs(np.array([d.qpos[qadr] for d in datas]) - ref.q[t + 1]).mean(1)) if settled else np.nan
-            height_error[:, t] = z - ref.p[t + 1, 2]
-            track.append(np.r_[datas[args.watch].qpos[:3], R[args.watch].ravel(), datas[args.watch].qpos[qadr]])
-    names, result = [r[0] for r in robots], []
+            if t >= (50 if len(ref) > 100 else 0):  # after the start
+                joint_error[:, t] = np.degrees(np.abs(q - ref.q[t + 1]).mean(1))
+            track.append(np.r_[robots.datas[args.watch].qpos[:3], R[args.watch].ravel(), q[args.watch]])
     print(f"\n{title}: {len(ref) / 50:.1f} s")
-    print(f"{'case':28s} {'finished':>9s} {'first fall':>11s} {'joint error':>12s} {'safety stops':>13s}")
-    for case in CASES:
-        i = np.array([k for k, n in enumerate(names) if n == case])
-        ok = fell[i] < 0
-        good = i[ok]
-        error = float(np.nanmean(joint_error[good])) if ok.any() else float("nan")
-        falls = fell[i][~ok]
-        result.append(
-            dict(
-                case=case,
-                robots=len(i),
-                finished=int(ok.sum()),
-                first_fall_s=float(falls.min() / 50) if len(falls) else None,
-                joint_error_deg=None if np.isnan(error) else error,
-                safety_stops=int((stopped[i] >= 0).sum()),
-            )
-        )
-        print(
-            f"{case:28s} {ok.sum():4d}/{len(i):<4d} {(f'{falls.min() / 50:.1f} s' if len(falls) else '-'):>11s} {error:9.1f} deg {(stopped[i] >= 0).sum():13d}"
-        )
-    alive = fell < 0
-    calm = np.array([n in ("nominal", "sensor noise", "start from standing") for n in names]) & alive
+    result = summarize(names, fell, stopped, joint_error)
+    calm = np.isin(names, ("nominal", "sensor noise", "start from standing")) & (fell < 0)
     if calm.any():
-        use = peak_torque[calm].max(0) / limit
-        fast = peak_speed[calm].max(0) / speed_limit
-        busy = saturated[calm].mean(0) / (T * 10)
-        a, b, c = use.argmax(), fast.argmax(), busy.argmax()
-        print(
-            f"undisturbed: torque up to {use[a]:.0%} of the limit ({joints[a]}), at the limit for {busy[c]:.1%} of the time ({joints[c]}); speed up to {fast[b]:.0%} ({joints[b]})"
-        )
+        print_load(robots, calm, T)
         w = np.flatnonzero(calm)[jump[calm].argmax()]
         print(
-            f"             network output up to {raw_peak[calm].max():.1f} (the robot stops at {RAW_ACTION_LIMIT:.0f} with a jump of 90 deg; largest jump {np.degrees(jump[w]):.0f} deg: {joints[jump_at[w, 1]]} at {jump_at[w, 0] / 50:.2f} s, {names[w]})"
+            f"             network output up to {raw_peak[calm].max():.1f} (the robot stops at {RAW_ACTION_LIMIT:.0f} with a jump of 90 deg; "
+            f"largest jump {np.degrees(jump[w]):.0f} deg: {robots.joints[jump_at[w, 1]]} at {jump_at[w, 0] / 50:.2f} s, {names[w]})"
         )
-        for what, count in (("SPEED", quick), ("torque", hard)):
-            seconds = count[calm].max(0) * 0.002
-            if seconds.max() > 0:
-                k = seconds.argmax()
-                print(
-                    f"             CAUTION, {what}: {joints[k]} is above 90% of its limit for {seconds[k]:.2f} s of {T / 50:.0f} s (worst robot)"
-                    + ("; the motor may not follow, slow the motion down" if what == "SPEED" else "; watch the motor's temperature")
-                )
-    (folder.parents[1] / f"test_{title}.json").write_text(json.dumps(result, indent=1) + "\n")
+        print_cautions(robots, calm, T)
+    out = folder.parents[1]
+    (out / f"test_{title}.json").write_text(json.dumps(result, indent=1) + "\n")
     if args.video:
-        os.environ["MIMICNOW_ROBOT"] = "k1"
-        sys.path.insert(0, str(ROOT / "scripts"))
-        from record_video import render
-
-        reference = np.concatenate((ref.p, ref.R.reshape(-1, 9), ref.q), 1)[1:]
-        watched, simulated = int(fell[args.watch]), np.stack(track)
-        back = policy.align[args.watch]  # shown with the heading of the motion
-        simulated[:, :3], simulated[:, 3:12] = simulated[:, :3] @ back.T, (back @ simulated[:, 3:12].reshape(-1, 3, 3)).reshape(-1, 9)
-        render(
-            title,
-            reference,
-            simulated,
-            None if watched < 0 else watched,
-            f"MuJoCo, {names[args.watch]}",
-            find_model(),
-            folder.parents[1] / f"test_{title}.mp4",
-            jobs=args.jobs,
-        )
-        print(f"video: {folder.parents[1] / f'test_{title}.mp4'}")
+        film(title, policy, np.stack(track), int(fell[args.watch]), names[args.watch], out / f"test_{title}.mp4", args)
     return result
+
+
+def summarize(names, fell, stopped, joint_error):
+    """One line and one entry per case."""
+    print(f"{'case':28s} {'finished':>9s} {'first fall':>11s} {'joint error':>12s} {'safety stops':>13s}")
+    result = []
+    for case in CASES:
+        i = np.flatnonzero(names == case)
+        good, falls, stops = i[fell[i] < 0], fell[i][fell[i] >= 0], int((stopped[i] >= 0).sum())
+        error = float(np.nanmean(joint_error[good])) if len(good) else None
+        first = float(falls.min() / 50) if len(falls) else None
+        result.append(dict(case=case, robots=len(i), finished=len(good), first_fall_s=first, joint_error_deg=error, safety_stops=stops))
+        fall = "-" if first is None else f"{first:.1f} s"
+        print(f"{case:28s} {len(good):4d}/{len(i):<4d} {fall:>11s} {np.nan if error is None else error:9.1f} deg {stops:13d}")
+    return result
+
+
+def print_load(robots, calm, T):
+    use = robots.peak_torque[calm].max(0) / robots.torque_limit
+    fast = robots.peak_speed[calm].max(0) / robots.speed_limit
+    busy = robots.saturated[calm].mean(0) / (T * 10)
+    a, b, c = use.argmax(), fast.argmax(), busy.argmax()
+    print(
+        f"undisturbed: torque up to {use[a]:.0%} of the limit ({robots.joints[a]}), at the limit for {busy[c]:.1%} of the time "
+        f"({robots.joints[c]}); speed up to {fast[b]:.0%} ({robots.joints[b]})"
+    )
+
+
+def print_cautions(robots, calm, T):
+    advice = "the motor may not follow, slow the motion down", "watch the motor's temperature"
+    for what, count, todo in zip(("SPEED", "torque"), (robots.quick, robots.hard), advice, strict=True):
+        seconds = count[calm].max(0) * 0.002
+        if seconds.max() > 0:
+            k = seconds.argmax()
+            print(
+                f"             CAUTION, {what}: {robots.joints[k]} is above 90% of its limit for {seconds[k]:.2f} s of {T / 50:.0f} s "
+                f"(worst robot); {todo}"
+            )
+
+
+def film(title, policy, simulated, fell, case, path, args):
+    os.environ["MIMICNOW_ROBOT"] = "k1"
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from record_video import render
+
+    ref, back = policy.motion, policy.align[args.watch]  # shown with the heading of the motion
+    reference = np.concatenate((ref.p, ref.R.reshape(-1, 9), ref.q), 1)[1:]
+    simulated[:, :3] = simulated[:, :3] @ back.T
+    simulated[:, 3:12] = (back @ simulated[:, 3:12].reshape(-1, 3, 3)).reshape(-1, 9)
+    render(title, reference, simulated, None if fell < 0 else fell, f"MuJoCo, {case}", find_model(), path, jobs=args.jobs)
+    print(f"video: {path}")
 
 
 def main():
@@ -276,7 +295,11 @@ def main():
     motions = [(Path(f), m) for f in args.folders for m in sorted((Path(f) / "params").glob("*.csv"))]
     results = [r for folder, motion in motions for r in test(folder, motion, args)]
     lost = [r for r in results if r["finished"] < r["robots"]]
-    print("\nAll robots finished." if not lost else f"\nNot ready for the robot: {sum(r['robots'] - r['finished'] for r in lost)} robots fell.")
+    print(
+        "\nAll robots finished."
+        if not lost
+        else f"\nNot ready for the robot: {sum(r['robots'] - r['finished'] for r in lost)} robots fell."
+    )
     raise SystemExit(0 if not lost else 2)
 
 

@@ -23,7 +23,7 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from mimicnow.robot import DESCRIPTION_DIR, JOINT_NAMES, MJCF_PATH as XML, NUM_JOINTS  # robot: MIMICNOW_ROBOT
+from mimicnow.robot import JOINT_NAMES, MJCF_PATH as XML, NUM_JOINTS  # robot: MIMICNOW_ROBOT
 
 DMAX = 0.12
 RANGE = (-0.08, 0.10)

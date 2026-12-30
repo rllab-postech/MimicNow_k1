@@ -35,9 +35,7 @@ def blend(a, b):
     out[..., :3, 3] = a[..., :3, 3] * (1 - w[:, None, None]) + b[..., :3, 3] * w[:, None, None]
     for t in range(n):
         for j in range(a.shape[1]):
-            out[t, j, :3, :3] = Slerp([0, 1], Rotation.from_matrix(np.stack((a[t, j, :3, :3], b[t, j, :3, :3]))))(
-                w[t]
-            ).as_matrix()
+            out[t, j, :3, :3] = Slerp([0, 1], Rotation.from_matrix(np.stack((a[t, j, :3, :3], b[t, j, :3, :3]))))(w[t]).as_matrix()
     return out
 
 
@@ -64,10 +62,7 @@ def main():
             procedural_reference="runtime",
         )
     )
-    shape = {
-        k: torch.cat([r["pred_soma_params_global"][k][0] for r in results]).mean(0)
-        for k in ("identity_coeffs", "scale_params")
-    }
+    shape = {k: torch.cat([r["pred_soma_params_global"][k][0] for r in results]).mean(0) for k in ("identity_coeffs", "scale_params")}
     tracks = []
     for r in results:
         params = dict(r["pred_soma_params_global"])
@@ -86,9 +81,7 @@ def main():
         if n < args.fade + 2:
             raise SystemExit(f"Segments must overlap by more than {args.fade} frames")
         best = None
-        for m in range(
-            5, n - args.fade - 4
-        ):  # the join where the two segments agree best (away from the segments' ends)
+        for m in range(5, n - args.fade - 4):  # the join where the two segments agree best (away from the segments' ends)
             a, b = track[at + m : at + m + args.fade, 1:, :3, 3], new[m : m + args.fade, 1:, :3, 3]
             M = align(b.reshape(-1, 3), a.reshape(-1, 3))
             d = np.linalg.norm(a - (b @ M[:3, :3].T + M[:3, 3]), axis=-1)

@@ -35,9 +35,7 @@ def follow(raw, start):
 def given_track(count, bbox_enlarge):
     """The boxes of track_person.py (GEM_TRACK) on this segment's 30 Hz clock (its start: GEM_TRACK_START seconds)."""
     z = np.load(os.environ["GEM_TRACK"])
-    source = np.round((float(os.environ.get("GEM_TRACK_START", 0)) + np.arange(count) / 30) * float(z["fps"])).astype(
-        int
-    )
+    source = np.round((float(os.environ.get("GEM_TRACK_START", 0)) + np.arange(count) / 30) * float(z["fps"])).astype(int)
     boxes = z["boxes"][source.clip(max=len(z["boxes"]) - 1)]
     seen = np.isfinite(boxes[:, 0])
     t, valid = np.arange(count), np.flatnonzero(seen)

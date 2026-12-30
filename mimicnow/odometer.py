@@ -82,9 +82,7 @@ def filter_rotation(R, gyro_old, gyro, measured):
 
 
 def frame_features(o, points):
-    return torch.cat(
-        (o[..., :NUM_J], 0.1 * o[..., NUM_J : 2 * NUM_J], o[..., 2 * NUM_J : 3 * NUM_J + 6], points.flatten(-2)), -1
-    )
+    return torch.cat((o[..., :NUM_J], 0.1 * o[..., NUM_J : 2 * NUM_J], o[..., 2 * NUM_J : 3 * NUM_J + 6], points.flatten(-2)), -1)
 
 
 class OdometerNet(nn.Module):
@@ -150,7 +148,7 @@ class Odometer:
         measured, gyro, points = measured_rotation(o, ref_R), o[:, 2 * NUM_J : 2 * NUM_J + 3], self.legs(o[:, :NUM_J])
         R = torch.where(self.fresh[:, None, None], measured, filter_rotation(self.R[:, -1], self.gyro, gyro, measured))
         x = frame_features(o, points)
-        push = (
+        push = (  # noqa: E731
             lambda h, new: torch.where(
                 self.fresh.view(-1, *[1] * new.dim()),
                 new.unsqueeze(1).expand_as(h),  # noqa: E731

@@ -12,7 +12,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 root, repo, prefixes = pathlib.Path(sys.argv[1]), sys.argv[2], tuple(sys.argv[3:]) or ("",)
-git = lambda *a: subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, check=True).stdout
+git = lambda *a: subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, check=True).stdout  # noqa: E731
 rev, jobs = git("rev-parse", "HEAD").strip(), []
 for name in git("ls-files", "-z").split("\0"):
     p = root / name
@@ -29,9 +29,7 @@ for name in git("ls-files", "-z").split("\0"):
 
 def get(j):
     p, name, digest, size = j
-    data = urllib.request.urlopen(
-        f"https://media.githubusercontent.com/media/{repo}/{rev}/{urllib.parse.quote(name)}", timeout=300
-    ).read()
+    data = urllib.request.urlopen(f"https://media.githubusercontent.com/media/{repo}/{rev}/{urllib.parse.quote(name)}", timeout=300).read()
     if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
         raise SystemExit(f"checksum mismatch: {name}")
     p.write_bytes(data)

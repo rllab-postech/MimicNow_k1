@@ -17,3 +17,4 @@ configs/k1_*.yaml
 ARCHIVE_ko.md
 SHA256SUMS
 *.tar.gz
+.ruff_cache/

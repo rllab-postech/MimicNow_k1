@@ -44,10 +44,7 @@ def collect(args):
     mdp = MDP(kin, motion, default_q)
     N, T = args.envs, args.steps
     pi, K, Hh = build_policy(ck, dev)
-    odo_ck = args.odometer or {
-        "hidden": (8,),
-        "state": OdometerNet((8,)).state_dict(),
-    }  # without one: only its filter is used
+    odo_ck = args.odometer or {"hidden": (8,), "state": OdometerNet((8,)).state_dict()}  # without one: only its filter is used
     data = {k: torch.zeros(T, N, *s) for k, s in dict(x=(3 * NUM_J + 6,), R=(3, 3), points=(10, 3), p=(2,)).items()}
     data["fresh"] = torch.zeros(T, N, dtype=torch.bool)
     sim_cfg = make_sim(dev)
@@ -73,14 +70,10 @@ def collect(args):
             est = odo.update(o, env.f)
             if not args.odometer:
                 slip = torch.where(
-                    torch.rand(N, 1, device=dev) < 0.005,
-                    0.12 * torch.randn(N, 2, device=dev),
-                    slip + 0.003 * torch.randn(N, 2, device=dev),
+                    torch.rand(N, 1, device=dev) < 0.005, 0.12 * torch.randn(N, 2, device=dev), slip + 0.003 * torch.randn(N, 2, device=dev)
                 )
                 est = with_offset(o, motion.root_p[env.f][:, :2] - S[0][:, :2] - slip, odo.R[:, -1])
-            for k, v in dict(
-                x=o[:, : 3 * NUM_J + 6], R=odo.R[:, -1], points=odo.points[:, -1], p=S[0][:, :2], fresh=fresh
-            ).items():
+            for k, v in dict(x=o[:, : 3 * NUM_J + 6], R=odo.R[:, -1], points=odo.points[:, -1], p=S[0][:, :2], fresh=fresh).items():
                 data[k][t] = v.cpu()
             hist = (
                 est.unsqueeze(1).repeat(1, Hh, 1)
@@ -136,15 +129,7 @@ def fit(args):
             return torch.stack((t[keep], n[keep]), 1)
 
         sets.append(
-            dict(
-                x=x.to(dev),
-                R=d["R"].to(dev),
-                points=d["points"].to(dev),
-                p=d["p"].to(dev),
-                windows=windows,
-                held=held,
-                path=path,
-            )
+            dict(x=x.to(dev), R=d["R"].to(dev), points=d["points"].to(dev), p=d["p"].to(dev), windows=windows, held=held, path=path)
         )
     train = [s["windows"](L, "train").to(dev) for s in sets]
     net = OdometerNet(tuple(args.hidden)).to(dev)
@@ -171,9 +156,7 @@ def fit(args):
             ids = w[torch.randint(len(w), (args.batch // len(sets),), device=dev)]
             est, true = windowed(s, ids, L)
             e = est - true
-            loss = loss + (1e4 * e.square().sum(-1).mean() + args.sum_weight * e.sum(1).square().sum(-1).mean()) / len(
-                sets
-            )
+            loss = loss + (1e4 * e.square().sum(-1).mean() + args.sum_weight * e.sum(1).square().sum(-1).mean()) / len(sets)
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
@@ -185,9 +168,7 @@ def fit(args):
         if step % 1000 == 0 or step == args.steps - 1:
             print(f"step {step} loss {float(loss):.4f} {time.monotonic() - started:.0f} s", flush=True)
     net.load_state_dict(ema)
-    torch.save(
-        {"hidden": tuple(args.hidden), "state": net.state_dict(), "data": args.data, "steps": args.steps}, args.output
-    )
+    torch.save({"hidden": tuple(args.hidden), "state": net.state_dict(), "data": args.data, "steps": args.steps}, args.output)
     # held-out environments: distance between the summed and the true motion after 2 s and 20 s
     with torch.no_grad():
         for s in sets:
