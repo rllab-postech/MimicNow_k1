@@ -8,10 +8,11 @@
 |---|---|
 | `setup_env.sh` | installs the Python environment |
 | `prepare_k1.py` | K1 motions (`.npz`, `.csv`) to the training store, clip taxonomy and K1 assets |
-| `repair_motion.py`, `clear_arms.py` | the corrections `prepare_k1.py` makes: `--bridge`, `--lowest`, `--lift`, `--speed-limit`; `--arm-gap` |
+| `repair_motion.py`, `clear_arms.py` | the corrections `prepare_k1.py` makes: `--bridge`, `--lowest`, `--lift`, `--speed-limit`, `--clear-floor`; `--arm-gap` |
 | `k1_motion.py`, `k1_assets.py` | parts of the above: motions as arrays; the K1 model from ROBOTIS's files (`--ai-sapiens`) |
 | `motion_to_npz.py` | a motion as `.npz` and `.csv` for ROBOTIS's own training methods |
 | `video/` | video of a person to K1 motion: [video/README.md](video/README.md) |
+| `mocap/` | motion capture to K1 motion, a dive roll: [mocap/README.md](mocap/README.md) |
 | `install_robot_policy.py` | copied into every robot export as `install.py`: [docs/ROBOT_ko.md](../docs/ROBOT_ko.md) |
 | `deploy_robot_policy.py` | copied into every robot export as `deploy.py`: puts it on the robot (`k1.py deploy`) |
 | `fit_leg_gap.py`, `fit_body_gaps.py` | refit the clearance networks of `data/k1_description` (`MIMICNOW_ROBOT=k1`) |

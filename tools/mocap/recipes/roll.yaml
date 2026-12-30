@@ -1,0 +1,12 @@
+# Stand, run, dive over the hands into a shoulder roll, get up running, stop. All of subject 127 of the CMU library.
+source: https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data
+# file, first and last frame at 50 Hz: joined where the strides are most alike
+passages:
+  - [127/127_04.bvh, 45, 140]   # stands, starts to run
+  - [127/127_24.bvh, 3, 137]    # dives, rolls, runs on
+  - [127/127_17.bvh, 134, 155]  # runs
+  - [127/127_18.bvh, 3, 100]    # comes to a stop
+hold: 0.6             # seconds of standing still at the end
+flight: [2.52, 2.84]  # seconds in the joined motion without any contact
+rolling: [2.42, 3.9]  # any part of the body may touch the floor
+versions: {"": 1.0, _slow: 1.12}  # name's ending: how many times as long. Trained together, the easier one helps

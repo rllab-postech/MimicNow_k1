@@ -5,6 +5,7 @@
     python k1.py setup [--video]                    download the K1's meshes; --video: also the tools for motions from videos
     python k1.py demo                               play the trained dances -> runs/k1_demo/*.mp4
     python k1.py video clip.mp4 --name my_dance     person video -> K1 motion, with a preview to look at
+    python k1.py mocap roll                         motion capture -> K1 motion: run, dive roll, run (no video needed)
     python k1.py train my_dance [--minutes 45]      train, evaluate and record a video ("dance": the two dances of ROBOTIS)
     python k1.py play my_dance                      record the newest policy of a motion again
     python k1.py export my_dance                    write the files for the robot and test them in MuJoCo with delays, noise and pushes
@@ -124,6 +125,11 @@ class Motion:
                 text = re.sub(rf"(?m)^{key}: (0\.1|0\.01)\b.*", f"{key}: {value}", text)
         if "reward_joint_speed:" not in text:  # older configs
             text = text.rstrip() + "\n\n# Joints faster than 80% of their motor's speed limit cost reward\nreward_joint_speed: 10.0\n"
+        if not self.dance and "state_t1_max_s:" not in text and len(json.loads((self.store / "library.json").read_text())["motions"]) <= 2:
+            text = (
+                text.rstrip()
+                + "\n\n# One or two clips that stay hard: the learning rate comes down after 12 minutes at the latest\nstate_t1_max_s: 720\n"
+            )
         path = run_dir.with_name(run_dir.name + ".yaml")
         path.parent.mkdir(exist_ok=True)
         path.write_text(text)
@@ -203,6 +209,11 @@ def demo(args):
 def video(args, rest):
     script("tools/video/video_to_k1.py", args.clip, *rest, name=args.name)
     print(f"\nLook at the preview first. If the motion is right: python k1.py train {args.name}")
+
+
+def mocap(args):
+    script("tools/mocap/mocap_to_k1.py", args.recipe, name=args.name or args.recipe)
+    print(f"\nLook at the preview first. If the motion is right: python k1.py train {args.name or args.recipe}")
 
 
 def train(args):
@@ -316,6 +327,10 @@ def main():
     )
     c.add_argument("clip")
     c.add_argument("--name", required=True)
+    c = sub.add_parser("mocap", help="motion capture -> K1 motion")
+    c.add_argument("recipe", help="a file of tools/mocap/recipes, without .yaml")
+    c.add_argument("--name", help="Name of the motion (default: the recipe's)")
+    c.set_defaults(go=mocap)
     c = sub.add_parser("train", help="train, evaluate and record a video")
     c.add_argument("name")
     c.add_argument("--minutes", type=float, help="Training time (default: 45; dance: 30)")

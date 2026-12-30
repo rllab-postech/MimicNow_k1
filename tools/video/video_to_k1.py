@@ -151,11 +151,12 @@ def prepare(args, csv, lift, train):
             sys.exit("preparing the store failed")
 
 
-def write_config(args, train):
+def write_config(name, train, origin):
+    """configs/k1_<name>.yaml: the settings of the two dances, with the changes that motions of people need."""
     text = (ROOT / "configs/mimicnow_k1.yaml").read_text()
     values = {
         "motion_dir": train.relative_to(ROOT),
-        "adaptive_actor_taxonomy": f"configs/curricula/k1_{args.name}.json",
+        "adaptive_actor_taxonomy": f"configs/curricula/k1_{name}.json",
         # Hands on hips and swinging arms: a larger distance between the bodies than the two dances need, at a higher cost.
         "admissible_cost": 0.3,
         "admissible_margin": 0.02,
@@ -163,9 +164,8 @@ def write_config(args, train):
     }
     for key, value in values.items():
         text = re.sub(rf"(?m)^{key}: .*", f"{key}: {value}", text)
-    title = f"# K1 Rev.3, motion extracted from a video by tools/video/video_to_k1.py ({Path(args.video).name}); values of configs/mimicnow_k1.yaml."
-    config = ROOT / f"configs/k1_{args.name}.yaml"
-    config.write_text(f"{title}\n{text[text.index('robot: k1') :].rstrip()}{EXTRA}")
+    config = ROOT / f"configs/k1_{name}.yaml"
+    config.write_text(f"# K1 Rev.3, {origin}; values of configs/mimicnow_k1.yaml.\n{text[text.index('robot: k1') :].rstrip()}{EXTRA}")
     return config
 
 
@@ -197,7 +197,7 @@ def main():
         run("measure hops", sys.executable, TOOLS / "measure_jumps.py", soma, lift, *parts)
     train = out / "train" if length > 20 else out  # a long motion is trained in overlapping clips and evaluated whole
     prepare(args, csv, lift, train)
-    config = write_config(args, train)
+    config = write_config(args.name, train, f"motion extracted from a video by tools/video/video_to_k1.py ({video.name})")
     record = ROOT / "scripts/record_video.py"
     run("render the preview", sys.executable, record, "--preview", "--motion-dir", out, "--source-video", clip, "--out-dir", out)
     run("write ROBOTIS's motion files", sys.executable, ROOT / "tools/motion_to_npz.py", out, "--out-dir", out / "robotis")

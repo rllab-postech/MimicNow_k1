@@ -95,7 +95,22 @@ python3 k1.py odometer my_dance            # 정확한 위치 대신 관절 센�
 python3 k1.py play my_dance --odometer     # 추정한 위치로 움직이는 영상
 ```
 
-## 7. 결과를 저장소에 올리기
+## 7. 영상 없이: 달리다가 구르기
+
+구르기는 몸이 가려져서 영상으로는 잘 뽑히지 않습니다. 대신 CMU의 공개 모션 캡처로 만듭니다. 회원가입도 영상 도구도 필요 없습니다.
+
+```bash
+python3 k1.py mocap roll     # 약 1분. 미리보기: data/k1_motions/roll/*_preview.mp4
+python3 k1.py train roll     # 45분
+python3 k1.py export roll    # MuJoCo 시험
+.venv/bin/python scripts/measure_impacts.py runs/k1_roll/robot/mimic/rllab_roll   # 부위별 충격
+```
+
+> **실제 K1에서는 하지 마세요.** 시뮬레이션에서 골반이 몸무게의 10배가 넘는 힘으로 바닥에 부딪힙니다. 모터와 감속기가 상할 수 있습니다.
+
+다른 모션 캡처로 만드는 방법과 보호대를 단 K1은 [tools/mocap/README.md](../tools/mocap/README.md)에 있습니다.
+
+## 8. 결과를 저장소에 올리기
 
 모션, 영상, 학습 결과(`data/k1_motions/`, `runs/`)는 git에 올라가지 않게 되어 있습니다. 저작권이 있는 영상에서 나온 것은 올리지 마세요. 코드를 고쳤다면:
 

@@ -14,6 +14,7 @@ What this project adds on top of [MimicNow](https://github.com/wangyenjen/MimicN
 
 - **K1 support**: the 23-joint K1 Rev.3 next to the original Unitree G1.
 - **Motions from ordinary videos**, without a mocap suit or an account: extraction, retargeting, arms and hops corrected for the K1.
+- **Motions from motion capture**, for what a camera cannot see: a [dive roll](tools/mocap/README.md) out of a run, and running on.
 - **Files for the real robot**: policies use only inputs that the K1 has, export to the format of ROBOTIS's `ai_sapiens_sim2real` and are tested in MuJoCo with late commands,
   sensor noise, pushes and differing robots.
 - **Motions within the robot's limits**: moments that are too fast for the K1 are slowed down to 80% of what its motors can do; calmer moments catch up, so that the motion
@@ -60,6 +61,7 @@ a fixed camera, one person, the whole body always in view, a flat floor. Black b
 | `setup [--video]` | downloads meshes, video tools | `third_party/`, `~/k1-motion` |
 | `demo` | plays the released dance policy | `runs/k1_demo/` |
 | `video CLIP --name NAME` | person video to K1 motion | `data/k1_motions/NAME/`, `configs/k1_NAME.yaml` |
+| `mocap roll` | motion capture to K1 motion: run, dive roll, run | `data/k1_motions/roll/`, `configs/k1_roll.yaml` |
 | `train NAME [--minutes M]` | trains a policy for the real robot, evaluates, records | `runs/k1_NAME/` |
 | `train NAME --know-position` | the same, but the policy observes its position: simulation only | `runs/k1_NAME/` |
 | `play NAME [--odometer]` | records the newest policy | `runs/k1_NAME/videos*/` |
@@ -113,6 +115,10 @@ arm clearance:
 - In the kicks of the taekwondo form the ankle reaches 1.28 of 1.32 m. The robot shuffles its feet in two of the stances.
 - Test the long motions on the gantry only after the short dances, with 2 m of free floor on every side.
 
+**Run, dive roll, run** (7.5 s, from [motion capture](tools/mocap/README.md), simulation only): after 20 minutes of training 292 of 292 robots finished the MuJoCo test, with joints
+5.4 degrees off. The first training fell apart after that, because its learning rate never came down; the setting that prevents it was then used for 35 minutes, on a K1 with a guard,
+without a problem. The K1 hits the floor with 10 times its weight and more, **so this is not a motion for the real robot.**
+
 **Compared with BlinkMimic**, one of the methods that ROBOTIS ships for the K1 in [cyclo_lab](https://github.com/ROBOTIS-GIT/cyclo_lab) (commit fa320af), after the same 30 minutes on the
 same GPU and scored by one script:
 
@@ -154,7 +160,7 @@ The source videos, their motions and their policies are not included, because th
 | `k1.py` | all commands |
 | `mimicnow/` | training method, robots, odometer, robot inputs |
 | `scripts/` | train, evaluate, record, export and test |
-| `tools/`, `tools/video/` | environment, training data, motions from videos ([overview](tools/README.md)) |
+| `tools/`, `tools/video/`, `tools/mocap/` | environment, training data, motions from videos and motion capture ([overview](tools/README.md)) |
 | `configs/`, `checkpoints/` | settings and released policies |
 | `data/` | robot models, the two dances |
 | `tests/` | [automatic tests](#tests) |
@@ -192,6 +198,7 @@ Abbeel. The training method and most of the training code are theirs. If you use
 - **ROBOTIS**: the K1 model ([ai_sapiens](https://github.com/ROBOTIS-GIT/ai_sapiens)), motor constants, Dance1 and Dance2 ([cyclo_lab](https://github.com/ROBOTIS-GIT/cyclo_lab)), and
   [soma-retargeter](https://github.com/ROBOTIS-GIT/soma-retargeter). This is not an official ROBOTIS project.
 - **NVIDIA**: [GEM-X](https://github.com/NVlabs/GEM-X) and [SOMA-X](https://github.com/NVlabs/SOMA-X), installed separately under their own licences.
+- **Carnegie Mellon University**: the [motion capture library](http://mocap.cs.cmu.edu) behind the roll, created with funding from NSF EIA-0196217; BVH files by Bruce Hahne.
 - **[XMimic](https://github.com/nico-bohlinger/xmimic)** by Nico Bohlinger: its notes gave the idea of the odometer. The implementation here is our own.
 - **[BlinkMimic](https://github.com/fuyichen0725/blinkmimic)** and InstantTrack: the idea of the foot contact reward and the size of the world model for few motions.
 - The acknowledgements of the original authors are in [docs/MIMICNOW.md](docs/MIMICNOW.md#acknowledgements-and-license).
