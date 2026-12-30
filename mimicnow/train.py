@@ -319,6 +319,8 @@ with launch_simulation(sim_cfg, args):
                 print(f"screen evidence from {now:.1f} s (failing clips {failing}, peak {state['peak']})", flush=True)
             if now > 60 and state["peak"] > 0 and failing < args.state_half * state["peak"]:
                 state["t1"], state["source"] = now, "failing clips"
+            elif args.state_t1_max_s and now >= args.state_t1_max_s:
+                state["t1"], state["source"] = now, "latest time"
             elif now >= 0.8 * args.max_wall_seconds:
                 state["t1"], state["source"] = now, "fallback: no collapse by 80% of the budget"
             if state["t1"] is not None:

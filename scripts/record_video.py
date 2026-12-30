@@ -44,10 +44,11 @@ def simulate(args):
     from mimicnow.checkpoint import build_policy, load_checkpoint
 
     if args.untrained:
-        ck, os.environ["MIMICNOW_ROBOT"] = None, "k1"
+        ck = None
+        os.environ.setdefault("MIMICNOW_ROBOT", "k1")
     else:
         ck = load_checkpoint(args.checkpoint, dev)
-        if os.environ["MIMICNOW_ROBOT"] != "k1":
+        if not os.environ["MIMICNOW_ROBOT"].startswith("k1"):
             raise SystemExit("The renderer has the K1's model only")
     from mimicnow import start_state
     from mimicnow.action_prior import ReferenceActionPrior

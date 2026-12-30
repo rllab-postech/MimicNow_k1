@@ -6,9 +6,8 @@ import shutil
 import xml.etree.ElementTree as ET
 
 
-def write_description(source, out):
+def write_description(mjcf, licence, out):
     """The MJCF without visual geometry, motors, sensors and keyframes, and the collision meshes it needs."""
-    mjcf = source / "ai_sapiens_description/mujoco/k1_rev3/k1.xml"
     tree = ET.parse(mjcf)
     root = tree.getroot()
     for parent in list(root.iter()):
@@ -33,7 +32,7 @@ def write_description(source, out):
         shutil.copyfile(mesh_dir / item.get("file"), target)
     compiler.set("meshdir", "../meshes")
     tree.write(out / "mjcf/k1.xml")
-    shutil.copyfile(source / "LICENSE", out / "LICENSE")
+    shutil.copyfile(licence, out / "LICENSE")
 
 
 def write_collision_pairs(xml, out):
@@ -65,12 +64,20 @@ def write_usd(xml, out):
     return converter.usd_path
 
 
-def prepare_assets(checkout, description, data, xml, usd):
-    """Everything that is made once per robot; the paths are those of mimicnow/robot.py."""
+def prepare_assets(checkout, description, xml, usd, model=None):
+    """Everything that is made once per robot; the paths are those of mimicnow/robot.py. ``model``: MJCF of a changed K1 with the same joints
+    in <folder>/mujoco/<name>/, instead of a checkout of ai_sapiens. It keeps the clearance networks of the K1, which do not know new parts."""
     description, xml = Path(description), Path(xml)
-    write_description(Path(checkout).resolve(), description)
+    if model:
+        model = Path(model).resolve()
+        write_description(model, model.parents[2] / "LICENSE", description)
+        for name in ("body_gap_net.pt", "leg_gap_net.pt"):
+            shutil.copyfile(description.parent / "k1_description" / name, description / name)
+    else:
+        source = Path(checkout).resolve()
+        write_description(source / "ai_sapiens_description/mujoco/k1_rev3/k1.xml", source / "LICENSE", description)
     print("collidable body pairs:", write_collision_pairs(xml, description / "collision_pairs.json"))
-    written = Path(write_usd(xml, Path(data) / "k1_usd"))
+    written = Path(write_usd(xml, Path(usd).parents[1]))
     if written.resolve() != Path(usd).resolve():
         raise RuntimeError(f"USD written to {written}, expected {usd}")
     print("USD:", written)

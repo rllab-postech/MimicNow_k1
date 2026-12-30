@@ -2,13 +2,14 @@
 
 bridge        a passage that the extraction got wrong becomes a smooth transition (--bridge)
 limit_crouch  kneeling becomes a lunge on both feet (--lowest)
+clear_floor   the body rolls on the floor and not through it (--clear-floor)
 hop_motion    hops with a push-off, a ballistic flight and a landing (--lift)
 limit_speed   moments that are too fast for the motors are slowed down (--speed-limit)
 """
 
 import mujoco
 import numpy as np
-from scipy.ndimage import gaussian_filter1d, minimum_filter1d
+from scipy.ndimage import gaussian_filter1d, maximum_filter1d, minimum_filter1d
 from scipy.spatial.transform import Rotation, Slerp
 
 from k1_motion import FPS, make_states, split_states
@@ -124,6 +125,27 @@ def limit_crouch(p, R, q, names, xml, lowest, ease=0.35):
             f"pelvis moved by up to {100 * np.linalg.norm(shift, axis=1).max():.0f} cm, feet within {100 * slip:.1f} cm of their place"
         )
     return p, R, q, lines
+
+
+def clear_floor(p, R, q, names, xml, ease=0.12):
+    """Raise the robot, smoothly over ``ease`` [s], where a part other than the feet is below the floor. Returns the motion, and the most it was
+    raised [m] and when [s]."""
+    spec = mujoco.MjSpec.from_file(str(xml))
+    spec.worldbody.add_geom(name="the_floor", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[0, 0, 0.05])
+    m = spec.compile()
+    d, floor = mujoco.MjData(m), m.geom("the_floor").id
+    adr = [m.jnt_qposadr[m.joint(n).id] for n in names]
+    parts = [g for g in range(m.ngeom) if g != floor and m.geom_contype[g] and "ankle" not in m.body(m.geom_bodyid[g]).name]
+    need = np.zeros(len(p))
+    for i in range(len(p)):
+        d.qpos[:3], d.qpos[3:7], d.qpos[adr] = p[i], Rotation.from_matrix(R[i]).as_quat()[[3, 0, 1, 2]], q[i]
+        mujoco.mj_kinematics(m, d)
+        need[i] = max(0.0, -min(mujoco.mj_geomDistance(m, d, floor, g, 1.0, None) for g in parts))
+    k = round(ease * FPS)
+    up = gaussian_filter1d(maximum_filter1d(need, 2 * k + 1), k / 2, radius=k)  # never less than needed
+    p = p.copy()
+    p[:, 2] += up
+    return p, R, q, (up.max(), up.argmax() / FPS)
 
 
 def hop_motion(p, quat, q, joint_names, xml, height, hops, scale, crouch=0.03):

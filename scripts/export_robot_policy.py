@@ -75,7 +75,7 @@ def main():
     from mimicnow.checkpoint import build_policy, load_checkpoint
 
     ck = load_checkpoint(args.checkpoint, "cpu")
-    if ck["args"].get("robot") != "k1":
+    if ck["args"].get("robot") not in ("k1", "k1_guard"):
         raise SystemExit("Only K1 policies can be exported")
     if ck["args"].get("root_feedback", 0.0):
         raise SystemExit(

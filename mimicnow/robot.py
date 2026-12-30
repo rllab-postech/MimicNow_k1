@@ -20,8 +20,8 @@ from isaaclab.actuators import ImplicitActuatorCfg
 from isaaclab.assets import ArticulationCfg
 
 ROBOT = os.environ.get("MIMICNOW_ROBOT", "g1")
-if ROBOT not in ("g1", "k1"):
-    raise ValueError(f"MIMICNOW_ROBOT must be g1 or k1, not {ROBOT!r}")
+if ROBOT not in ("g1", "k1", "k1_guard"):
+    raise ValueError(f"MIMICNOW_ROBOT must be g1, k1 or k1_guard, not {ROBOT!r}")
 _spec = importlib.import_module(f".robot_{ROBOT}", __package__)
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")

@@ -56,6 +56,8 @@ CASES = {
 
 
 def find_model():
+    if os.environ.get("K1_SCENE"):  # --model, also for the processes
+        return os.environ["K1_SCENE"]
     scene = "third_party/ai_sapiens/ai_sapiens_description/mujoco/k1_rev3/scene.xml"
     for place in (ROOT, ROOT.parent / "cyclo_lab"):
         if (place / scene).is_file():
@@ -318,7 +320,10 @@ def main():
     p.add_argument("--video", action="store_true")
     p.add_argument("--jobs", type=int, default=4, help="Processes that render the video")
     p.add_argument("--watch", type=int, default=1, help="Robot in the video")
+    p.add_argument("--model", help="scene.xml of a changed K1 with the same joints, for example with a guard (default: ROBOTIS's K1)")
     args = p.parse_args()
+    if args.model:
+        os.environ["K1_SCENE"] = str(Path(args.model).resolve())
     motions = [(Path(f), m) for f in args.folders for m in sorted((Path(f) / "params").glob("*.csv"))]
     os.environ.update({f"{k}_NUM_THREADS": "1" for k in ("OMP", "OPENBLAS", "MKL")})  # one core per process
     with ProcessPoolExecutor(args.processes, multiprocessing.get_context("spawn")) as pool:

@@ -13,7 +13,7 @@ def build_parser():
     p.add_argument("--checkpoint_seconds", type=float, nargs='*', default=[], help='Process times [s] at which to also save at_XXXXs.pt (+ _live)')
     p.add_argument("--log_every", type=int, default=50)
     # Benchmark and data
-    p.add_argument("--robot", default="g1", choices=("g1", "k1"))
+    p.add_argument("--robot", default="g1", choices=("g1", "k1", "k1_guard"))
     p.add_argument("--motion_dir", default='data/bones_seed/g1_50hz')
     p.add_argument("--adaptive_actor_taxonomy", default='configs/curricula/bones_seed_categories.json')
     # Feasible start states (P_init)
@@ -69,6 +69,7 @@ def build_parser():
     p.add_argument("--lr_decay_iters", type=int, default=250000)
     p.add_argument("--lr_boost", type=float, default=3.0, help='LR factor until t1')
     p.add_argument("--state_half", type=float, default=0.82, help='t1: the number of failing clips falls to this share of its peak')
+    p.add_argument("--state_t1_max_s", type=float, default=0., help='t1 at the latest after this many seconds (0: 80%% of the budget); for one or two clips that stay hard')
     p.add_argument("--state_boost_end", type=float, default=1.2, help='LR boost back to 1x by this multiple of t1, then 1/t decay')
     # Self-clearance costs in the imagined objective
     p.add_argument("--leg_clearance", type=float, default=1.0)

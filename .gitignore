@@ -18,3 +18,5 @@ ARCHIVE_ko.md
 SHA256SUMS
 *.tar.gz
 .ruff_cache/
+# a K1 with added parts (MIMICNOW_ROBOT=k1_guard): models that are not ours to publish
+data/k1_guard_*/

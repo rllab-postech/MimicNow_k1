@@ -50,7 +50,7 @@ from k1_motion import (  # noqa: E402
     smooth_track,
     split_states,
 )
-from repair_motion import bridge, hop_motion, limit_crouch, limit_speed  # noqa: E402
+from repair_motion import bridge, clear_floor, hop_motion, limit_crouch, limit_speed  # noqa: E402
 
 
 def load_csv(path, joint_names, xml, limits, args):
@@ -140,6 +140,7 @@ def sources_of(paths, args, robot):
         if path.is_dir():  # motions of a store, before any correction
             old = json.loads((path / "library.json").read_text())
             args.bridge, args.lowest = args.bridge or old.get("bridge"), args.lowest or old.get("lowest")
+            args.clear_floor |= old.get("clear_floor", False)
             kept = path / "states_before_speed_limit.npy"
             x = np.load(kept if old.get("speed_limit") and kept.exists() else path / "states.npy")
             for c in old["motions"]:
@@ -185,6 +186,10 @@ def correct(name, states, args, arm_gap, robot):
         q, line = clear_arms(p, mat_to_quat(R), q, names, robot.MJCF_PATH, arm_gap, joint_limits())
         states = np.concatenate((states[:, :18], q, np.gradient(q, 1 / FPS, axis=0)), 1).astype(np.float32)
         print(f"{name}: {line}")
+    if args.clear_floor:
+        p, R, q, (most, at) = clear_floor(*split_states(states), names, robot.MJCF_PATH)
+        states = make_states(p, mat_to_quat(R), q)
+        print(f"{name}: raised by up to {100 * most:.1f} cm at {at:.2f} s, so that only the feet may be in the floor")
     if args.speed_limit:
         limits = np.array([robot.motor_of(n)[1] for n in names])
         share = lambda x: np.abs(np.diff(split_states(x)[2], axis=0) * FPS / limits)  # noqa: E731
@@ -219,7 +224,7 @@ def write_store(store, taxonomy, motions, settings):
     store.mkdir(parents=True, exist_ok=True)
     np.save(store / "states.npy", np.concatenate([states for _, states in motions]))
     digest = hashlib.sha256((store / "states.npy").read_bytes()).hexdigest()
-    library = {"robot": "k1", "num_frames": row, **settings, "states_sha256": digest, "motions": clips}
+    library = {"num_frames": row, **settings, "states_sha256": digest, "motions": clips}
     (store / "library.json").write_text(json.dumps(library, indent=1) + "\n")
     families = {
         "format": "bones_categories_v1",
@@ -238,6 +243,7 @@ def write_store(store, taxonomy, motions, settings):
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ai-sapiens", help="Checkout of ROBOTIS-GIT/ai_sapiens (omit to keep the prepared assets)")
+    p.add_argument("--model", help="MJCF of a K1 with added parts and the same joints, instead of --ai-sapiens (MIMICNOW_ROBOT=k1_guard)")
     p.add_argument("--motions", nargs="+", required=True, help=".npz or .csv motions, or the folder of an existing store")
     p.add_argument(
         "--bridge",
@@ -247,6 +253,9 @@ def parse_args():
     )
     p.add_argument(
         "--lowest", type=float, help="Keep the pelvis above this height [m], both feet on the floor; 0.6 turns kneeling into a lunge"
+    )
+    p.add_argument(
+        "--clear-floor", action="store_true", help="Raise the robot where a part other than the feet would be in the floor: rolls"
     )
     p.add_argument(
         "--arm-gap",
@@ -274,8 +283,10 @@ def parse_args():
     p.add_argument("--store", default=str(ROOT / "data/k1_motions/store"))
     p.add_argument("--taxonomy", default=str(ROOT / "configs/curricula/k1_categories.json"))
     args = p.parse_args()
-    if os.environ.get("MIMICNOW_ROBOT") != "k1":
-        p.error("Set MIMICNOW_ROBOT=k1")
+    if os.environ.get("MIMICNOW_ROBOT") not in ("k1", "k1_guard"):
+        p.error("Set MIMICNOW_ROBOT=k1 (or k1_guard)")
+    if args.model and os.environ["MIMICNOW_ROBOT"] == "k1":
+        p.error("--model would replace the K1 itself: set MIMICNOW_ROBOT=k1_guard")
     return args
 
 
@@ -283,10 +294,10 @@ def main():
     args = parse_args()
     from mimicnow import robot
 
-    if args.ai_sapiens:
+    if args.ai_sapiens or args.model:
         from k1_assets import prepare_assets
 
-        prepare_assets(args.ai_sapiens, robot.DESCRIPTION_DIR, robot.DATA_DIR, robot.MJCF_PATH, robot.USD_PATH)
+        prepare_assets(args.ai_sapiens, robot.DESCRIPTION_DIR, robot.MJCF_PATH, robot.USD_PATH, args.model)
     motions, originals, row = [], [], 0
     for clip, states in list(sources_of(args.motions, args, robot)):
         gap = args.arm_gap if args.arm_gap is not None else 0.025 if clip["source"].endswith(".csv") else 0.0
@@ -296,7 +307,14 @@ def main():
         motions.append((clip, correct(clip["name"], states, args, gap, robot)))
     store, settings = (
         Path(args.store),
-        {"speed_limit": args.speed_limit, "arm_gap": motions[0][0]["arm_gap"], "bridge": args.bridge, "lowest": args.lowest},
+        {
+            "robot": robot.ROBOT,
+            "speed_limit": args.speed_limit,
+            "arm_gap": motions[0][0]["arm_gap"],
+            "bridge": args.bridge,
+            "lowest": args.lowest,
+            "clear_floor": args.clear_floor,
+        },
     )
     if args.split:  # the parts only
         motions = list(split_clips(motions, args.split))
