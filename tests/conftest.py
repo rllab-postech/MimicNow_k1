@@ -14,6 +14,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+os.environ["MIMICNOW_ROBOT"] = "k1"  # read when mimicnow.robot is imported, by whichever test comes first
 STUBS = [] if importlib.util.find_spec("isaaclab") else [str(ROOT / "tests/stubs")]
 
 

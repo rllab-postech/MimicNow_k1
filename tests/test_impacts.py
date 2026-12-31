@@ -16,7 +16,7 @@ def test_cost_of_coming_down():
 
     kin = RobotKinematics("cpu")
     impact = FloorImpact(kin, "cpu")
-    assert any("pelvis" in p for p in impact.parts) and not any("knee" in p or "wrist" in p for p in impact.parts)
+    assert "pelvis" in impact.parts and not any("knee" in p or "wrist" in p for p in impact.parts)
     on_its_back = torch.tensor([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])
 
     def cost(height, speed):
@@ -24,8 +24,8 @@ def test_cost_of_coming_down():
         state = torch.tensor([[0.0, 0.0, height]]), on_its_back[None], torch.tensor([[0.0, 0.0, -speed]]), still
         return impact((*state, torch.zeros(1, len(kin.q_lo)), torch.zeros(1, len(kin.q_lo)))).item()
 
-    assert cost(0.1, 2.5) == pytest.approx(2.0 * 0.02, rel=0.05)  # 2 m/s too fast, for a control step of 20 ms
-    assert cost(0.1, 0.4) == 0  # slow enough
+    assert cost(0.05, 2.5) == pytest.approx(2.0 * 0.02, rel=0.02)  # on the floor and 2 m/s too fast, for a control step of 20 ms
+    assert cost(0.05, 0.4) == 0  # slow enough
     assert cost(1.0, 2.5) < 1e-6  # still in the air
 
 
