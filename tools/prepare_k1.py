@@ -142,9 +142,11 @@ def sources_of(paths, args, robot):
             args.bridge, args.lowest = args.bridge or old.get("bridge"), args.lowest or old.get("lowest")
             args.clear_floor |= old.get("clear_floor", False)
             kept = path / "states_before_speed_limit.npy"
-            x = np.load(kept if old.get("speed_limit") and kept.exists() else path / "states.npy")
+            # Slowing down makes a motion longer, so the two files have different rows. The parts of a split store have no rows before.
+            uncorrected = bool(old.get("speed_limit")) and kept.exists() and all("first_row_before" in c for c in old["motions"])
+            x = np.load(kept if uncorrected else path / "states.npy")
             for c in old["motions"]:
-                first, count = c.get("first_row_before", c["first_row"]), c.get("frames_before", c["resampled_frames"])
+                first, count = (c[k] for k in (("first_row_before", "frames_before") if uncorrected else ("first_row", "resampled_frames")))
                 yield {k: c[k] for k in ("name", "source", "source_sha256", "source_frames")}, x[first : first + count]
             continue
         if path.suffix == ".csv":
@@ -206,6 +208,7 @@ def split_clips(motions, seconds):
     """Clips of ``seconds``. They overlap by 2 s, so that no moment is seen only next to a clip's end, where the goal stops."""
     size, step = round(seconds * FPS), round((seconds - 2) * FPS)
     for clip, states in motions:
+        clip = {k: v for k, v in clip.items() if k not in ("first_row_before", "frames_before")}  # those of the whole motion
         starts = range(0, max(len(states) - 2 * FPS, 1), step)
         for k, s in enumerate(starts):
             part = states[s : s + size] if k + 1 < len(starts) else states[s:]
