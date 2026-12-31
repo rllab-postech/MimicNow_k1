@@ -102,6 +102,10 @@ if args.reward_foot_contact:
     from mimicnow.odometer import sole_points
     print(f"foot contact reward: weight {args.reward_foot_contact:g}, reference feet on the floor "
           f"{float(mdp.prepare_foot_contact(sole_points()[:, :4])):.0%} of the time", flush=True)
+if args.reward_impact:
+    from mimicnow.impact import FloorImpact
+    mdp.impact = FloorImpact(kin, dev)
+    print(f"impact cost: weight {args.reward_impact:g}, parts {', '.join(mdp.impact.parts)}", flush=True)
 if not bool((motion.clip_len > H).any()):
     raise ValueError("Motion library has no valid imagination horizon")
 wm = WorldModel(hidden=tuple(args.wm_hidden), semi_implicit=args.wm_semi_implicit).to(dev)

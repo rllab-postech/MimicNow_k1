@@ -98,6 +98,7 @@ class MDP:
         dev = default_q.device
         self.obs_noise = OBS_NOISE.to(dev)
         self.ref_down = None
+        self.impact = None  # FloorImpact, set by the trainer for ``reward_impact``
         self.speed_limit = torch.tensor([motor_of(n)[1] for n in JOINT_NAMES], device=dev)
 
     @torch.no_grad()

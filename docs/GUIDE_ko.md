@@ -104,7 +104,10 @@ python3 k1.py mocap roll     # 약 1분. 미리보기: data/k1_motions/roll/*_pr
 python3 k1.py train roll     # 45분
 python3 k1.py export roll    # MuJoCo 시험
 .venv/bin/python scripts/measure_impacts.py runs/k1_roll/robot/mimic/rllab_roll   # 부위별 충격
+.venv/bin/python scripts/measure_impacts.py --falls 400                           # 아무 자세로나 400번 넘어질 때의 충격
 ```
+
+바닥에 덜 세게 부딪히게 하려면 `configs/k1_roll.yaml`에 `reward_impact: 20`을 넣고 학습하세요. 골반, 고관절, 몸통, 머리가 초속 0.5 m보다 빠르게 바닥에 닿으면 벌점을 줍니다.
 
 > **실제 K1에서는 하지 마세요.** 시뮬레이션에서 골반이 몸무게의 10배가 넘는 힘으로 바닥에 부딪힙니다. 모터와 감속기가 상할 수 있습니다.
 

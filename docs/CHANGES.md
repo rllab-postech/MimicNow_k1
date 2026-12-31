@@ -5,7 +5,7 @@ Compared with [wangyenjen/MimicNow](https://github.com/wangyenjen/MimicNow) at c
 **Robot selection** (`robot: g1 | k1 | k1_guard` in the config). The robot's values moved from `mimicnow/robot.py` to `robot_g1.py`; `robot_k1.py` is new. Sizes that were fixed
 to 29 joints now follow the robot.
 
-**New training options**, off by default: `root_feedback`, `reward_root_pos_std`, `reward_linvel_std`, `reward_action_rate`, `reward_foot_contact`, `reward_joint_speed`, `state_t1_max_s`.
+**New training options**, off by default: `root_feedback`, `reward_root_pos_std`, `reward_linvel_std`, `reward_action_rate`, `reward_foot_contact`, `reward_joint_speed`, `reward_impact`, `state_t1_max_s`.
 
 **`scripts/evaluate.py --states-dir`** also saves how the robot moved, for a video of the very run that was scored.
 

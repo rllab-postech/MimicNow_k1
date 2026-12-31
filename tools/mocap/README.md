@@ -29,8 +29,11 @@ has to begin standing still: the fit takes the person's upright posture from the
 **Few clips:** with one or two clips that stay hard, the training could not tell when to lower its learning rate, and the policy fell apart after 25 minutes. `k1.py train` now
 sets `state_t1_max_s: 720` for such motions.
 
+**Softer landings:** `reward_impact: 20` in the config makes it cost reward when pelvis, hips, trunk or head come down on the floor faster than 0.5 m/s. It is off by default.
+
 **A K1 with added parts**, for example a guard: `MIMICNOW_ROBOT=k1_guard .venv/bin/python tools/prepare_k1.py --model DESCRIPTION/mujoco/NAME/k1.xml --motions ...`, where the MJCF
 has the K1's joints. `--clear-floor` raises a motion where the new part would be in the floor; `test_robot_policy.py` and `measure_impacts.py` take the part's `scene.xml` as `--model`.
+`measure_impacts.py --model A/scene.xml B/scene.xml` compares several, with a policy or with `--falls 400`; collision shapes named `guard_*` are listed apart from the bare link.
 
 The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created with funding from NSF EIA-0196217. CMU places no
 restrictions on its use. The BVH conversion is by Bruce Hahne (cgspeed), downloaded from [una-dinosauria/cmu-mocap](https://github.com/una-dinosauria/cmu-mocap).

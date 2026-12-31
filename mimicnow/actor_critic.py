@@ -22,7 +22,7 @@ from .start_memory import StartMemory
 
 class ActorCriticLearner:
     def __init__(self, pi, wm, critic, mdp, motion, args, clock, policy_average, device):
-        self.w_contact, self.w_speed = args.reward_foot_contact, args.reward_joint_speed
+        self.w_contact, self.w_speed, self.w_impact = args.reward_foot_contact, args.reward_joint_speed, args.reward_impact
         self.pi, self.wm, self.critic, self.mdp, self.motion = pi, wm, critic, mdp, motion
         self.args, self.clock, self.policy_average = args, clock, policy_average
         # SOAP on the actor, encoder at a reduced learning rate; steps between basis refreshes replay a CUDA graph
@@ -73,7 +73,10 @@ class ActorCriticLearner:
         return S1, a, torch.cat((o_hist[:, 1:], o1.unsqueeze(1)), 1), f1, self.motion.goal(f1, self.args.goal_frames)
 
     def _reward_term(self, S, f, a, a_prev):
-        return self.mdp.reward(S, f, a, a_prev, w_contact=self.w_contact, w_speed=self.w_speed), self.mdp.soft_termination(S, f)
+        r = self.mdp.reward(S, f, a, a_prev, w_contact=self.w_contact, w_speed=self.w_speed)
+        if self.w_impact:
+            r = r - self.w_impact * self.mdp.impact(S)
+        return r, self.mdp.soft_termination(S, f)
 
     def _critic_input(self, S, f, xi_n, g):
         return torch.cat((self.mdp.critic_features(S, f, xi_n), g), -1)
