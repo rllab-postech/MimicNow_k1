@@ -7,6 +7,7 @@ import pytest
 
 DOCUMENTS = [
     "README.md",
+    "THIRD_PARTY_NOTICES.md",
     *(str(p.relative_to(ROOT)) for p in sorted((ROOT / "docs").glob("*.md"))),
     "tools/README.md",
     "tools/video/README.md",

@@ -201,10 +201,11 @@ Abbeel. The training method and most of the training code are theirs. If you use
 - **Carnegie Mellon University**: the [motion capture library](http://mocap.cs.cmu.edu) behind the roll, created with funding from NSF EIA-0196217; BVH files by Bruce Hahne.
 - **[XMimic](https://github.com/nico-bohlinger/xmimic)** by Nico Bohlinger: its notes gave the idea of the odometer. The implementation here is our own.
 - **[BlinkMimic](https://github.com/fuyichen0725/blinkmimic)** and InstantTrack: the idea of the foot contact reward and the size of the world model for few motions.
-- The acknowledgements of the original authors are in [docs/MIMICNOW.md](docs/MIMICNOW.md#acknowledgements-and-license).
+- **[supermimic_vibed](https://github.com/zita-ch/supermimic_vibed)** by Chong Zhang (ETH Zurich, MIT License): parts of the simulation code, through MimicNow.
+- The acknowledgements of the original authors are in [docs/MIMICNOW.md](docs/MIMICNOW.md#acknowledgements).
 
 ## License
 
 [Apache License 2.0](LICENSE), as the original. The K1 model ([licence](data/k1_description/LICENSE)) and the dances ([licence](data/k1_dances/LICENSE)) are ROBOTIS's
 under Apache 2.0; the G1 model ([licence](data/g1_description/LICENSE)) is Unitree's under BSD 3-Clause. The files of MimicNow that we changed are listed in
-[docs/CHANGES.md](docs/CHANGES.md).
+[docs/CHANGES.md](docs/CHANGES.md); [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) have the notices of all code and data we use.

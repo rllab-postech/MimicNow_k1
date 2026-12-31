@@ -1,6 +1,7 @@
 # Changes to MimicNow
 
-Compared with [wangyenjen/MimicNow](https://github.com/wangyenjen/MimicNow) at commit 21462c9.
+Compared with [wangyenjen/MimicNow](https://github.com/wangyenjen/MimicNow) at commit 21462c9. Later commits, up to 9f7462d, change only its README and notices; they are taken over in
+`NOTICE`, `THIRD_PARTY_NOTICES.md` and `docs/MIMICNOW.md`.
 
 **Robot selection** (`robot: g1 | k1 | k1_guard` in the config). The robot's values moved from `mimicnow/robot.py` to `robot_g1.py`; `robot_k1.py` is new. Sizes that were fixed
 to 29 joints now follow the robot.
