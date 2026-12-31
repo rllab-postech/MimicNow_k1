@@ -111,6 +111,7 @@ def build_parser():
     p.add_argument("--reward_action_rate", type=float, default=-0.1)
     p.add_argument("--reward_root_pos_std", type=float, default=0.3, help="Tolerance of the root position [m]")
     p.add_argument("--reward_foot_contact", type=float, default=0., help="Weight of the foot contact term (0: off, as in the paper)")
+    p.add_argument("--command_delay_ms", type=float, default=0., help="Commands reach the motors up to this many ms late, at most one control step of 20 ms; every environment has its own delay (0: off, as in the paper)")
     p.add_argument("--reward_joint_speed", type=float, default=0., help="Weight of the cost of joints faster than 80%% of their motor's limit (0: off, as in the paper)")
     p.add_argument("--reward_impact", type=float, default=0., help="Weight of the cost of hips, trunk and head coming down on the floor faster than 0.5 m/s, for rolls (0: off, as in the paper)")
     p.add_argument("--root_feedback", type=float, default=0., help="Observe the horizontal offset to the reference root, up to this many metres (0: off)")
@@ -123,6 +124,8 @@ def parse_args(argv=None, extend=None):
     if extend is not None:
         extend(p)
     args = p.parse_args(argv)
+    if not 0 <= args.command_delay_ms <= 20:
+        p.error("command_delay_ms has to be between 0 and 20")
     if args.hist != 10 or args.goal_frames != 10:
         p.error("The benchmark's observation protocol needs hist=10 and goal_frames=10")
     if args.search_groups * args.search_variants != args.validation_envs:

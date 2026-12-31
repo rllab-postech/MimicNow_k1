@@ -24,8 +24,9 @@ STATE_DIM = 13 + 2 * NUM_J  # position 3, quaternion 4, velocities 3 + 3, joints
 # the policy can correct its drift. Needs a position estimate on a real robot. Read once, at import, like MIMICNOW_ROBOT.
 ROOT_FEEDBACK = float(os.environ.get("MIMICNOW_ROOT_FEEDBACK", "0"))
 OBS_DIM = 3 * NUM_J + 3 + 3 + 6 + (3 if ROOT_FEEDBACK else 0)
-XI_DIM = 1 + NUM_J + 3  # friction, joint offsets, torso com offset
+XI_DIM = 1 + NUM_J + 3 + 1  # friction, joint offsets, torso com offset, command delay (share of a control step)
 XI_COM = 1 + NUM_J  # first column of the torso com offset
+XI_LATE = XI_COM + 3  # column of the command delay
 GOAL_DIM = 15 + 2 * NUM_J  # features of one goal frame (motion.goal)
 
 # Table A.1 sensor noise (uniform half-widths), plus the reference-relative orientation
@@ -233,4 +234,12 @@ CRITIC_EXTRA = NUM_J + len(TRACKED_BODIES) * 3 + 3 + 6 + XI_DIM
 
 
 def normalize_xi(xi: torch.Tensor) -> torch.Tensor:
-    return torch.cat(((xi[..., :1] - 0.75) / 0.45, xi[..., 1:XI_COM] / 0.01, xi[..., XI_COM:] / 0.05), -1)
+    return torch.cat(((xi[..., :1] - 0.75) / 0.45, xi[..., 1:XI_COM] / 0.01, xi[..., XI_COM:XI_LATE] / 0.05,
+                      (xi[..., XI_LATE:] - 0.5) / 0.29), -1)
+
+
+def late_action(a, a_prev, xi):
+    """The mean action the motors see during a control step whose command arrives late: the previous one until then.
+    An episode's first command (previous action exactly zero) is not late."""
+    late = xi[..., XI_LATE:XI_LATE + 1] * (a_prev != 0).any(-1, keepdim=True)
+    return a + late * (a_prev - a)

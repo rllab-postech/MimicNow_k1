@@ -15,7 +15,7 @@ the dynamics around the policy's actions where it fails, and from the evaluator'
 """
 import torch
 
-from .mdp import NUM_J, XI_COM
+from .mdp import NUM_J, XI_COM, XI_LATE
 from .rotations import mat_to_quat
 
 
@@ -40,11 +40,13 @@ class LocalSearch:
         # Every variant of a group shares its physics with the group's variant 0; opening groups use the
         # evaluator's nominal friction and centre of mass.
         lead = self.ids[self.group_of * variants]
-        applied = env.xi[self.ids, XI_COM:].clone()  # torso centre-of-mass offsets applied at construction
+        applied = env.xi[self.ids, XI_COM:XI_LATE].clone()  # torso centre-of-mass offsets applied at construction
         com = robot.data.body_com_pose_b.torch[:, env.torso_id, :3].clone()
         target = torch.where(self.opening[:, None], com[self.ids] - applied, com[lead])
         robot.set_coms_index(coms=target.unsqueeze(1), body_ids=[env.torso_id], env_ids=self.ids)
-        env.xi[self.ids, XI_COM:] = torch.where(self.opening[:, None], torch.zeros_like(applied), env.xi[lead, XI_COM:])
+        env.xi[self.ids, XI_COM:XI_LATE] = torch.where(self.opening[:, None], torch.zeros_like(applied),
+                                                       env.xi[lead, XI_COM:XI_LATE])
+        env.xi[self.ids, XI_LATE] = env.xi[lead, XI_LATE]
         env.xi[self.ids, 0] = torch.where(self.opening, torch.ones_like(env.xi[self.ids, 0]), env.xi[lead, 0])
         env._apply_friction()
         self.delta = torch.zeros(groups * variants, NUM_J, device=dev)

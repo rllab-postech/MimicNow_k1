@@ -14,6 +14,7 @@ from . import networks
 from .actor_graph import ActorGraph
 from .actor_optimizer import actor_param_groups
 from .critic_graph import CriticGraph
+from .mdp import late_action
 from .ordered_target_kernel import ordered_lambda_targets
 from .self_collision import Admissibility, LegClearance, SumCost
 from .soap import SOAP
@@ -67,7 +68,7 @@ class ActorCriticLearner:
     def _imag_step(self, S, o_hist, a_prev, f, xi, xi_n, g):
         """One imagined step: act, predict the next state with the world model, observe (with noise)."""
         a = self.pi(o_hist, g)
-        S1 = self.wm.step(S, a, xi_n)
+        S1 = self.wm.step(S, late_action(a, a_prev, xi), xi_n)
         f1 = f + 1
         o1 = self.mdp.add_noise(self.mdp.obs(S1, a, xi, f1))
         return S1, a, torch.cat((o_hist[:, 1:], o1.unsqueeze(1)), 1), f1, self.motion.goal(f1, self.args.goal_frames)

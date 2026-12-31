@@ -16,7 +16,7 @@ their target segment), shared with it; cleared where an episode ends.
 """
 import torch
 
-from .mdp import MAX_STEP_REWARD, NUM_J, STATE_DIM, XI_COM, flatten_state, unflatten_state
+from .mdp import MAX_STEP_REWARD, NUM_J, STATE_DIM, XI_COM, flatten_state, late_action, unflatten_state
 from .motion import CONTROL_DT
 from .rotations import mat_to_quat, so3_exp
 
@@ -138,7 +138,8 @@ def masked_reset_class(base):
             xi = self.xi.clone()
             a_prev = self.a_prev.clone()
             ep_step = self.ep_step.clone()
-            target = self.default_q + xi[:, 1:XI_COM] + self.alpha * a
+            applied = late_action(a, a_prev, xi)
+            target = self.default_q + xi[:, 1:XI_COM] + self.alpha * applied
             self.robot.set_joint_position_target_index(target=target)
             self.scene.write_data_to_sim()
             self.sim.step(render=False)
@@ -152,7 +153,7 @@ def masked_reset_class(base):
             done = term | timeout
             self._carry_capture(S1, f, f1, a, term, clip_end)
             out = {
-                "s": flatten_state(S), "a": a.clone(), "a_prev": a_prev, "f": f, "s1": flatten_state(S1), "r": r,
+                "s": flatten_state(S), "a": applied, "a_prev": a_prev, "f": f, "s1": flatten_state(S1), "r": r,
                 "term": term, "done": done, "ep_step": ep_step, "xi": xi, "terms": terms,
             }  # fmt: skip
             self.ep_ret += r

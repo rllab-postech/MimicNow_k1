@@ -20,7 +20,7 @@ from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.sim import SimulationContext
 from isaaclab.utils import configclass, instantiate, replace
 
-from .mdp import MAX_STEP_REWARD, MDP, NUM_J, XI_COM, XI_DIM, flatten_state
+from .mdp import MAX_STEP_REWARD, MDP, NUM_J, XI_COM, XI_DIM, XI_LATE, flatten_state, late_action
 from .motion import CONTROL_DT, MotionLib
 from .robot import ROBOT_CFG, JOINT_NAMES, action_scale
 from .rotations import mat_to_quat, quat_to_mat, so3_exp
@@ -48,7 +48,7 @@ class TrackingSim:
     """
 
     def __init__(self, sim_cfg, num_envs: int, motion: MotionLib, mdp: MDP, gamma: float = 0.99, eval_mode: bool = False,
-                 max_episode_steps: int = 500, reset_noise: bool = True):
+                 max_episode_steps: int = 500, reset_noise: bool = True, command_delay_ms: float = 0.):
         self.device = sim_cfg.device
         self.sim = SimulationContext(sim_cfg)
         self.scene = instantiate(TrackingSceneCfg(num_envs=num_envs, env_spacing=0.0, replicate_physics=True))
@@ -65,7 +65,7 @@ class TrackingSim:
         self.alpha = torch.tensor([action_scale(n) for n in JOINT_NAMES], device=dev)
         self.torso_id = self.robot.find_bodies("torso_link")[0][0]
 
-        # ---- sim context xi = [friction, joint offsets(NUM_J), torso com offset(3)] ----
+        # ---- sim context xi = [friction, joint offsets(NUM_J), torso com offset(3), command delay] ----
         self.xi = torch.zeros(self.N, XI_DIM, device=dev)
         self._setup_friction()
         if eval_mode:
@@ -80,7 +80,8 @@ class TrackingSim:
                 ),
                 -1,
             )
-            self.xi[:, XI_COM:] = com
+            self.xi[:, XI_COM:XI_LATE] = com
+            self.xi[:, XI_LATE] = command_delay_ms / (1000 * CONTROL_DT) * torch.rand(self.N, device=dev)
             default_com = self.robot.data.body_com_pose_b.torch[:, self.torso_id, :3].clone()
             self.robot.set_coms_index(coms=(default_com + com).unsqueeze(1), body_ids=[self.torso_id])
         self._apply_friction()
@@ -187,7 +188,8 @@ class TrackingSim:
         xi = self.xi.clone()
         a_prev = self.a_prev.clone()
         ep_step = self.ep_step.clone()
-        target = self.default_q + xi[:, 1:XI_COM] + self.alpha * a
+        applied = late_action(a, a_prev, xi)
+        target = self.default_q + xi[:, 1:XI_COM] + self.alpha * applied
         self.robot.set_joint_position_target_index(target=target)
         self.scene.write_data_to_sim()
         self.sim.step(render=False)
@@ -200,7 +202,7 @@ class TrackingSim:
         timeout = (f1 >= clip_end) | (ep_step + 1 >= self.max_episode_steps)
         done = term | timeout
         out = {
-            "s": flatten_state(S), "a": a.clone(), "a_prev": a_prev, "f": f, "s1": flatten_state(S1), "r": r,
+            "s": flatten_state(S), "a": applied, "a_prev": a_prev, "f": f, "s1": flatten_state(S1), "r": r,
             "term": term, "done": done, "ep_step": ep_step, "xi": xi, "terms": terms,
         }  # fmt: skip
         self.f = f1

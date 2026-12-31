@@ -106,6 +106,8 @@ if args.reward_impact:
     from mimicnow.impact import FloorImpact
     mdp.impact = FloorImpact(kin, dev)
     print(f"impact cost: weight {args.reward_impact:g}, parts {', '.join(mdp.impact.parts)}", flush=True)
+if args.command_delay_ms:
+    print(f"commands arrive 0 to {args.command_delay_ms:g} ms late", flush=True)
 if not bool((motion.clip_len > H).any()):
     raise ValueError("Motion library has no valid imagination horizon")
 wm = WorldModel(hidden=tuple(args.wm_hidden), semi_implicit=args.wm_semi_implicit).to(dev)
@@ -165,7 +167,7 @@ TrackingSim = training_sim_class(training_envs=args.num_envs - args.validation_e
 with launch_simulation(sim_cfg, args):
     collection_mdp = MDP(kin, motion, mdp.default_q, cfg=mdp.cfg)
     env = TrackingSim(sim_cfg, args.num_envs, motion, collection_mdp, gamma=args.gamma,
-                      max_episode_steps=args.max_episode_steps)
+                      max_episode_steps=args.max_episode_steps, command_delay_ms=args.command_delay_ms)
     if args.start_gap:  # feasible start states: legs closer than start_gap at a clip's first frame are moved apart
         start_state.install(env, kin, args.start_gap)
     fs = env.failure_sampler

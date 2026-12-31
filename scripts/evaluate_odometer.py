@@ -38,7 +38,7 @@ def main():
     from mimicnow import start_state
     from mimicnow.env import TrackingSim, make_sim
     from mimicnow.kinematics import RobotKinematics
-    from mimicnow.mdp import MAX_STEP_REWARD, MDP, XI_COM
+    from mimicnow.mdp import MAX_STEP_REWARD, MDP, XI_COM, XI_LATE
     from mimicnow.motion import MotionLib
     from mimicnow.odometer import Odometer
     from mimicnow.robot import default_joint_pos_list
@@ -74,9 +74,9 @@ def main():
         half = torch.tensor([0.025, 0.05, 0.05], device=dev)
         env.xi[rand, 0] = 0.3 + 0.9 * one[:, 0]
         env.xi[rand, 1:XI_COM] = 0.02 * one[:, 1:XI_COM] - 0.01
-        env.xi[rand, XI_COM:] = (2 * one[:, XI_COM:] - 1) * half
+        env.xi[rand, XI_COM:XI_LATE] = (2 * one[:, XI_COM:XI_LATE] - 1) * half
         com = env.robot.data.body_com_pose_b.torch[:, env.torso_id, :3].clone()
-        env.robot.set_coms_index(coms=(com + env.xi[:, XI_COM:]).unsqueeze(1), body_ids=[env.torso_id])
+        env.robot.set_coms_index(coms=(com + env.xi[:, XI_COM:XI_LATE]).unsqueeze(1), body_ids=[env.torso_id])
         env._apply_friction()
         start_state.install(env, kin, ck["args"]["start_gap"])
         everyone = torch.arange(N, device=dev)
