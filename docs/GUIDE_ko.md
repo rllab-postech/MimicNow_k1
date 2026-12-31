@@ -10,7 +10,7 @@
 
 ```bash
 sudo apt install ffmpeg build-essential python3.12-dev
-git clone https://github.com/rllab-postech/MimicNow_k1.git && cd MimicNow_k1
+git clone --depth 1 https://github.com/rllab-postech/MimicNow_k1.git && cd MimicNow_k1
 tools/setup_env.sh
 python3 k1.py setup --video     # 영상 도구까지 설치 (약 16GB, 회원가입 필요 없음). 춤만 돌려볼 거면 --video 빼기
 python3 k1.py check             # 빠진 것이 있으면 고치는 방법을 알려줍니다

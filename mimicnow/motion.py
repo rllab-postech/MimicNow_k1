@@ -1,7 +1,7 @@
-"""Reference motion library: the prepared BONES-SEED store (data/bones_seed/g1_50hz, tools/).
+"""Reference motion library: a store of tools/prepare_k1.py (data/k1_motions/NAME).
 
 ``states.npy`` holds every 50 Hz reference frame of every clip as 18 + 2 J float32 values (pelvis position 3,
-rotation matrix 9, world linear and angular velocity 3 + 3, joint positions J, joint velocities J; J = 29 for the G1);
+rotation matrix 9, world linear and angular velocity 3 + 3, joint positions J, joint velocities J; J = 23);
 ``library.json`` lists the clips in store order. All frames are resident on the device; frames are
 addressed by global index, and reference body poses are computed by forward kinematics on request.
 """
@@ -19,7 +19,7 @@ from .rotations import mat_to_6d, yaw_mat
 
 CONTROL_DT = 0.02
 BIN_FRAMES = 50  # 1 s bins for return-based reset sampling
-STATE_WIDTH = 18 + 2 * NUM_JOINTS  # 76 for the G1
+STATE_WIDTH = 18 + 2 * NUM_JOINTS  # 64 for the K1
 
 
 class MotionLib:

@@ -11,7 +11,7 @@ def load_checkpoint(path, device):
     """Read a checkpoint and select its robot and observation. Call this before importing any other ``mimicnow`` module:
     the sizes of the state and the observation are module constants."""
     ck = torch.load(path, map_location=device, weights_only=False)
-    os.environ["MIMICNOW_ROBOT"] = ck["args"].get("robot", "g1")
+    os.environ["MIMICNOW_ROBOT"] = ck["args"].get("robot", "g1")  # the original's checkpoints do not say it
     os.environ["MIMICNOW_ROOT_FEEDBACK"] = str(ck["args"].get("root_feedback", 0.0))
     return ck
 

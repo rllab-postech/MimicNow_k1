@@ -1,5 +1,5 @@
 # MimicNow on the ROBOTIS AI Sapiens K1 Rev.3 (23 DoF), motions Dance1 + Dance2 of ROBOTIS-GIT/cyclo_lab (its SuperMimic
-# task 001). Data and assets: tools/prepare_k1.py. The method's values are those of configs/mimicnow.yaml,
+# task 001). Data and assets: tools/prepare_k1.py. The method's values are those of the original MimicNow,
 # except for the smaller world model (two dances need no more, and it trains 1.7 times faster) and the foot contact reward.
 robot: k1
 motion_dir: data/k1_motions/store

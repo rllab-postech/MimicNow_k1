@@ -1,7 +1,7 @@
 """Feasible start states on a robot with self-collisions (P_init).
 
-A reset writes a reference frame into the simulator. In about 300 of the 129,514 clips the first frame has the two legs
-touching or inside each other (up to 9.5 cm): a state the robot cannot be in; the simulator's first step then throws
+A reset writes a reference frame into the simulator. In the first frame of some clips the two legs
+touch or are inside each other: a state the robot cannot be in; the simulator's first step then throws
 the legs apart. `install(env, kin, gap)` wraps the environment's reset: after the reference state is written, the leg
 joints of every reset environment whose legs are closer than `gap` are moved by the smallest joint change that
 restores the gap (a few Gauss-Newton steps on the fitted leg-gap network), and written again. The reference, the
@@ -46,7 +46,7 @@ class LegSeparator:
 
 
 def install(env, kin, gap=0.01, path=None):
-    """Wrap ``env.reset`` with the leg separation; ``path`` is the leg-gap network (default data/g1_description)."""
+    """Wrap ``env.reset`` with the leg separation; ``path`` is the leg-gap network (default data/k1_description)."""
     sep = LegSeparator(kin, env.device, gap, path=path)
     reset = env.reset
 

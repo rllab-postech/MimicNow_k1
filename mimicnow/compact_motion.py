@@ -1,9 +1,8 @@
 """Training-only compact storage of the reference.
 
-:class:`mimicnow.motion.MotionLib` keeps every reference frame as 76 float32 values on the GPU (about 14.4 GB for
-BONES-SEED). ``CompactMotionLib`` loads it the same way and then keeps the root position in float32 and the other
-73 values (rotation matrix, velocities, joint positions and velocities) in float16, about 7.5 GB. Reads return
-float32. The evaluator builds the float32 library.
+:class:`mimicnow.motion.MotionLib` keeps every reference frame as 64 float32 values on the GPU. ``CompactMotionLib`` loads it
+the same way and then keeps the root position in float32 and the other 61 values (rotation matrix, velocities, joint positions and
+velocities) in float16, about half the memory. Reads return float32. The evaluator builds the float32 library.
 """
 import torch
 

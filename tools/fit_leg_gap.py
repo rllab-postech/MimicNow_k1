@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fit the leg-gap network (mimicnow/self_collision.LegGapNet): the twelve leg joint angles -> smallest signed distance
-between a left-leg and a right-leg collision geom of data/g1_description/g1_29dof.xml.
+between a left-leg and a right-leg collision geom of data/k1_description/mjcf/k1.xml.
 
     .venv/bin/python tools/fit_leg_gap.py [--motion-dir DIR] [--out runs/gap_nets/leg_gap_net.pt]
 
@@ -9,8 +9,8 @@ Labels: MuJoCo's mj_geomDistance on the MJCF's collision geoms (the convex hulls
 standard deviation drawn from {0, 0.05, 0.15, 0.3} rad (the policy's deviations), plus 600,000 poses uniform in the
 joint limits; 220,000 more from the same distribution for validation. Network: 36 inputs (normalized angles, sin,
 cos) -> 3 x 384 SiLU -> 1, smooth-L1 loss (beta 5 mm) weighted 5x below 6 cm, AdamW with a one-cycle schedule,
-40,000 steps of 8,192. data/g1_description/leg_gap_net.pt was made with these defaults (near-contact validation error
-3.9 mm). Labelling runs on the CPU (--workers processes), the fit on the GPU if present.
+40,000 steps of 8,192. data/k1_description/leg_gap_net.pt was made with these settings (near-contact validation error
+1.3 mm). Labelling runs on the CPU (--workers processes), the fit on the GPU if present.
 """
 import argparse
 import multiprocessing as mp
@@ -61,7 +61,7 @@ def _labels(args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--motion-dir", default=str(ROOT / "data/bones_seed/g1_50hz"))
+    p.add_argument("--motion-dir", default=str(ROOT / "data/k1_motions/store"))
     p.add_argument("--out", default=str(ROOT / "runs/gap_nets/leg_gap_net.pt"))
     p.add_argument("--steps", type=int, default=40000)
     p.add_argument("--workers", type=int, default=12)

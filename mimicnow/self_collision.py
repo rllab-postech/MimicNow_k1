@@ -3,7 +3,7 @@
 The world model does not predict contacts between the robot's own bodies, so an imagined rollout can pass two
 bodies through each other and the imagined return carries no gradient away from it. Two costs tell the actor
 directly, from small networks fitted to the exact capsule geometry of the robot (gaps as functions of the joint
-angles; data/g1_description/leg_gap_net.pt and body_gap_net.pt):
+angles; data/k1_description/leg_gap_net.pt and body_gap_net.pt):
   - LegClearance: the smallest gap between a left-leg and a right-leg collision body, against a fixed margin;
   - Admissibility: every other collidable body pair, relative to the gap the reference leaves at the same frame.
 Training only: the critic's targets and the evaluation keep the plain tracking reward.
@@ -14,7 +14,7 @@ import torch
 
 
 def _load_gap_net(name):
-    """Checkpoint of a fitted gap network of the robot's collision geometry (data/g1_description)."""
+    """Checkpoint of a fitted gap network of the robot's collision geometry (data/k1_description)."""
     from .robot import DESCRIPTION_DIR
     return torch.load(os.path.join(DESCRIPTION_DIR, name), map_location="cpu", weights_only=False)
 

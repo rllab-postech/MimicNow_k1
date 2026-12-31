@@ -9,7 +9,7 @@ Input: a checkout of ROBOTIS-GIT/ai_sapiens, and robot-motion .npz files in the 
   data/k1_description/mjcf/k1.xml, meshes/   the Rev.3 MJCF with its collision geometry only
   data/k1_description/collision_pairs.json   the body pairs that can collide (tools/fit_body_gaps.py)
   data/k1_usd/k1/                            the MJCF converted to USD (Isaac Sim MJCF importer)
-  data/k1_motions/store/                     states.npy, library.json, as tools/prepare_bones_seed.py writes them
+  data/k1_motions/store/                     states.npy, library.json (layout: mimicnow/motion.py)
   configs/curricula/k1_categories.json       one group, one family per clip
 
 Motions may also be headerless *_umr.csv files of ROBOTIS-GIT/UMR (root position [m], root quaternion xyzw, the 23 joint
@@ -23,7 +23,7 @@ vertically so that its feet rest on the floor, following a slow drift of the flo
 Moments in which a joint moves faster than --speed-limit (80%) of what its motor can do are slowed down, so that the robot can follow. An existing
 store is brought to the limit with its own folder as --motions and --store.
 
-Velocities are central differences of the positions (one-sided at the ends), as for BONES-SEED; the velocities stored
+Velocities are central differences of the positions (one-sided at the ends); the velocities stored
 in the .npz are used as a check only.
 """
 

@@ -1,6 +1,6 @@
 """Motions of the K1 as arrays: states, rotations and the height of the feet (used by the tools that change motions).
 
-States have one row per 50 Hz frame, as tools/prepare_bones_seed.py writes them: root position (3), root rotation matrix (9), root velocity (3),
+States have one row per 50 Hz frame: root position (3), root rotation matrix (9), root velocity (3),
 root angular velocity (3), joint angles (23), joint velocities (23). Quaternions are wxyz.
 """
 

@@ -1,5 +1,5 @@
-"""Training configuration. Every default is the method's value (configs/mimicnow.yaml restates the paper-facing
-ones); scripts/train.py turns a YAML config into these flags."""
+"""Training configuration. The defaults of the method are those of the paper (G1, 129,514 clips);
+configs/mimicnow_k1.yaml has the ones for the K1. scripts/train.py turns a YAML config into these flags."""
 import argparse
 
 
@@ -13,9 +13,9 @@ def build_parser():
     p.add_argument("--checkpoint_seconds", type=float, nargs='*', default=[], help='Process times [s] at which to also save at_XXXXs.pt (+ _live)')
     p.add_argument("--log_every", type=int, default=50)
     # Benchmark and data
-    p.add_argument("--robot", default="g1", choices=("g1", "k1", "k1_guard"))
-    p.add_argument("--motion_dir", default='data/bones_seed/g1_50hz')
-    p.add_argument("--adaptive_actor_taxonomy", default='configs/curricula/bones_seed_categories.json')
+    p.add_argument("--robot", default="k1", choices=("k1", "k1_guard"))
+    p.add_argument("--motion_dir", default='data/k1_motions/store')
+    p.add_argument("--adaptive_actor_taxonomy", default='configs/curricula/k1_categories.json')
     # Feasible start states (P_init)
     p.add_argument("--start_gap", type=float, default=0.01, help="Feasible start states: legs closer than this [m] at a clip's first frame are moved apart")
     # Environments, collection and replay

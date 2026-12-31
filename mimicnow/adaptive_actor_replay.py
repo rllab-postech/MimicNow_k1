@@ -19,7 +19,7 @@ def normalize_priority(score, fallback):
 
 
 def load_taxonomy(path, motion):
-    """The clip taxonomy (configs/curricula/bones_seed_categories.json); its clip order must be the library's."""
+    """The clip taxonomy (configs/curricula/k1_categories.json); its clip order must be the library's."""
     data = json.loads(Path(path).read_text())
     names_hash = hashlib.sha256(json.dumps(list(motion.names), separators=(',', ':')).encode()).hexdigest()
     if data['format'] != 'bones_categories_v1' or data['motion_names_sha256'] != names_hash \

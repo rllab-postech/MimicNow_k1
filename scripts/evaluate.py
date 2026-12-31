@@ -41,7 +41,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--checkpoint', required=True)
     p.add_argument('--output', required=True, help='JSON result file (must not exist)')
-    p.add_argument('--motion-dir', default=str(ROOT / 'data/bones_seed/g1_50hz'),
+    p.add_argument('--motion-dir', default=str(ROOT / 'data/k1_motions/store'),
                    help='Prepared motion store (states.npy, library.json)')
     p.add_argument('--start-gap', type=float, default=None,
                    help=f"P_init leg gap [m] (0 = off); default: the checkpoint's start_gap, {DEFAULT_START_GAP} if it has none")
@@ -61,7 +61,7 @@ def main():
     dev = 'cuda:0'
     ck = torch.load(args.checkpoint, map_location=dev, weights_only=False)
     os.environ['MIMICNOW_ROOT_FEEDBACK'] = str(ck['args'].get('root_feedback', 0.))
-    os.environ['MIMICNOW_ROBOT'] = ck['args'].get('robot', 'g1')  # before mimicnow.robot is imported
+    os.environ['MIMICNOW_ROBOT'] = ck['args'].get('robot', 'g1')  # before mimicnow.robot is imported; the original's checkpoints do not say it
     import mimicnow.networks as networks
     from mimicnow import start_state
     from mimicnow.env import TrackingSim, make_sim

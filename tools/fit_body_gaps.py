@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Fit the body-gap network (mimicnow/self_collision.BodyGapNet): the 29 joint angles -> signed distance of every
-collidable body pair that the motion store ever brings within 10 cm, on data/g1_description/g1_29dof.xml.
+"""Fit the body-gap network (mimicnow/self_collision.BodyGapNet): the 23 joint angles -> signed distance of every
+collidable body pair that the motion store ever brings within 10 cm, on data/k1_description/mjcf/k1.xml.
 
     .venv/bin/python tools/fit_body_gaps.py [--motion-dir DIR] [--out runs/gap_nets/body_gap_net.pt]
 
-Pairs: data/g1_description/collision_pairs.json, the 402 body pairs the simulator lets collide (every pair of
+Pairs: data/k1_description/collision_pairs.json, the 193 body pairs the simulator lets collide (every pair of
 collidable bodies except joint-connected ones, and except pairs that are adjacent once bodies without a joint of their
 own are merged into their parent link). A pair is kept if its gap falls below 9.9 cm in some of 300,000 store frames.
 Labels: MuJoCo's mj_geomDistance between the pair's collision geoms (minimum over geoms), clipped to [-0.08, 0.10] m.
 Samples: 2,000,000 store frames with Gaussian joint noise of a standard deviation drawn from {0, 0.05, 0.1, 0.2} rad,
-plus 250,000 poses uniform in the joint limits; 160,000 more for validation. Network: 87 inputs (normalized angles,
+plus 250,000 poses uniform in the joint limits; 160,000 more for validation. Network: 69 inputs (normalized angles,
 sin, cos) -> 3 x 512 SiLU -> one output per kept pair, the same loss and schedule as tools/fit_leg_gap.py, 20,000 steps.
 Pairs whose gap stays below 3 cm on every sample (bodies two joints apart that no pose separates) are recorded as
-`structural`; the clearance cost leaves them out. data/g1_description/body_gap_net.pt was made with these defaults
-(324 pairs, 4 structural, near-contact validation error 2.4 mm).
+`structural`; the clearance cost leaves them out. data/k1_description/body_gap_net.pt was made with these settings
+(89 pairs, 2 structural, near-contact validation error 0.9 mm).
 """
 import argparse
 import json
@@ -69,7 +69,7 @@ def _labels(args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--motion-dir", default=str(ROOT / "data/bones_seed/g1_50hz"))
+    p.add_argument("--motion-dir", default=str(ROOT / "data/k1_motions/store"))
     p.add_argument("--out", default=str(ROOT / "runs/gap_nets/body_gap_net.pt"))
     p.add_argument("--width", type=int, default=512)
     p.add_argument("--steps", type=int, default=20000)

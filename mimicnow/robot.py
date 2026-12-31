@@ -1,8 +1,8 @@
-"""The trained robot's articulation, following BeyondMimic's actuator model.
+"""The K1's articulation, following BeyondMimic's actuator model.
 
-``MIMICNOW_ROBOT`` (g1, the default, or k1) selects the robot; it is read once, at import, because the state,
-observation and action sizes are module constants. scripts/train.py --config sets it from the config's ``robot`` and
-scripts/evaluate.py from the checkpoint. Robot-specific values live in robot_g1.py and robot_k1.py.
+``MIMICNOW_ROBOT`` (k1, the default, or k1_guard for a K1 with added parts) selects the model; it is read once, at import.
+scripts/train.py --config sets it from the config's ``robot`` and scripts/evaluate.py from the checkpoint. The K1's values live in
+robot_k1.py; another robot needs a file like it.
 
 Joint drives are implicit PD with a 10 Hz natural frequency and damping ratio 2 on the reflected motor armature, and
 the action scale is 0.25 * effort_limit / stiffness, as in BeyondMimic. The robot's bodies collide with each other
@@ -20,9 +20,9 @@ import isaaclab.sim as sim_utils
 from isaaclab.actuators import ImplicitActuatorCfg
 from isaaclab.assets import ArticulationCfg
 
-ROBOT = os.environ.get("MIMICNOW_ROBOT", "g1")
-if ROBOT not in ("g1", "k1", "k1_guard"):
-    raise ValueError(f"MIMICNOW_ROBOT must be g1, k1 or k1_guard, not {ROBOT!r}")
+ROBOT = os.environ.get("MIMICNOW_ROBOT", "k1")
+if ROBOT not in ("k1", "k1_guard"):
+    raise ValueError(f"MIMICNOW_ROBOT must be k1 or k1_guard, not {ROBOT!r} (the Unitree G1 is in the original: https://github.com/wangyenjen/MimicNow)")
 _spec = importlib.import_module(f".robot_{ROBOT}", __package__)
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")

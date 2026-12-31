@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fill the compile caches before the first timed training run.
 
-    python scripts/warm_cache.py [--config configs/mimicnow.yaml] [--cache-dir runs/code_cache] [--seconds 420]
+    python scripts/warm_cache.py [--config configs/mimicnow_k1.yaml] [--cache-dir runs/code_cache] [--seconds 420]
 
 The 900 s budget of scripts/train.py starts at process start and includes compilation: Inductor / Triton kernels,
 Warp kernels and CUDA-graph captures. With an empty cache the first run spends about 3 minutes more on it (about
@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--config", default=str(ROOT / "configs/mimicnow.yaml"))
+    p.add_argument("--config", default=str(ROOT / "configs/mimicnow_k1.yaml"))
     p.add_argument("--cache-dir", default=str(ROOT / "runs/code_cache"))
     p.add_argument("--seconds", type=float, default=420.,
                    help="Wall-clock length of the throwaway run (must pass the actor start, iteration 250)")

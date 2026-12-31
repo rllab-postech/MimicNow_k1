@@ -12,7 +12,7 @@ physics simulation.
 
 What this project adds on top of [MimicNow](https://github.com/wangyenjen/MimicNow), the training method it is built on:
 
-- **K1 support**: the 23-joint K1 Rev.3 next to the original Unitree G1.
+- **The K1**: MimicNow for the 23-joint K1 Rev.3. The original's Unitree G1 is not in this repository.
 - **Motions from ordinary videos**, without a mocap suit or an account: extraction, retargeting, arms and hops corrected for the K1.
 - **Motions from motion capture**, for what a camera cannot see: a [dive roll](tools/mocap/README.md) out of a run, and running on.
 - **Files for the real robot**: policies use only inputs that the K1 has, export to the format of ROBOTIS's `ai_sapiens_sim2real` and are tested in MuJoCo with late commands,
@@ -31,7 +31,7 @@ What this project adds on top of [MimicNow](https://github.com/wangyenjen/MimicN
 Linux, an NVIDIA GPU (training uses about 18 GB; tested only on an RTX A6000 with 48 GB), [uv](https://docs.astral.sh/uv/), ffmpeg, a C compiler and the Python 3.12 headers.
 
 ```bash
-git clone https://github.com/rllab-postech/MimicNow_k1.git && cd MimicNow_k1
+git clone --depth 1 https://github.com/rllab-postech/MimicNow_k1.git && cd MimicNow_k1
 tools/setup_env.sh          # Python environment
 python3 k1.py setup         # K1 meshes for the videos
 python3 k1.py check         # is everything there?
@@ -40,7 +40,7 @@ python3 k1.py demo          # plays the trained dances -> runs/k1_demo/dance1.mp
 
 Train the dances yourself (30 minutes): `python3 k1.py train dance`
 
-The download is about 350 MB, most of it the original's policies for the G1.
+The download is about 40 MB; without `--depth 1` about 350 MB more, the original's policies for the G1 in the history.
 
 ## Your own video
 
@@ -162,12 +162,11 @@ The source videos, their motions and their policies are not included, because th
 | `scripts/` | train, evaluate, record, export and test |
 | `tools/`, `tools/video/`, `tools/mocap/` | environment, training data, motions from videos and motion capture ([overview](tools/README.md)) |
 | `configs/`, `checkpoints/` | settings and released policies |
-| `data/` | robot models, the two dances |
+| `data/` | robot model, the two dances |
 | `tests/` | [automatic tests](#tests) |
-| `docs/` | [guide](docs/GUIDE_ko.md) and [real robot](docs/ROBOT_ko.md) in Korean, [changes to MimicNow](docs/CHANGES.md), [original README](docs/MIMICNOW.md) |
+| `docs/` | [guide](docs/GUIDE_ko.md) and [real robot](docs/ROBOT_ko.md) in Korean, [changes to MimicNow](docs/CHANGES.md) |
 
-`configs/mimicnow_k1.yaml` has all training settings. The original BONES-SEED / Unitree G1 experiments still work as described in
-[docs/MIMICNOW.md](docs/MIMICNOW.md).
+`configs/mimicnow_k1.yaml` has all training settings. For the experiments of the paper (BONES-SEED, Unitree G1) use the [original](https://github.com/wangyenjen/MimicNow).
 
 ## Tests
 
@@ -202,10 +201,10 @@ Abbeel. The training method and most of the training code are theirs. If you use
 - **[XMimic](https://github.com/nico-bohlinger/xmimic)** by Nico Bohlinger: its notes gave the idea of the odometer. The implementation here is our own.
 - **[BlinkMimic](https://github.com/fuyichen0725/blinkmimic)** and InstantTrack: the idea of the foot contact reward and the size of the world model for few motions.
 - **[supermimic_vibed](https://github.com/zita-ch/supermimic_vibed)** by Chong Zhang (ETH Zurich, MIT License): parts of the simulation code, through MimicNow.
-- The acknowledgements of the original authors are in [docs/MIMICNOW.md](docs/MIMICNOW.md#acknowledgements).
+- The acknowledgements of the original authors are in [their README](https://github.com/wangyenjen/MimicNow#acknowledgements).
 
 ## License
 
 [Apache License 2.0](LICENSE), as the original. The K1 model ([licence](data/k1_description/LICENSE)) and the dances ([licence](data/k1_dances/LICENSE)) are ROBOTIS's
-under Apache 2.0; the G1 model ([licence](data/g1_description/LICENSE)) is Unitree's under BSD 3-Clause. The files of MimicNow that we changed are listed in
+under Apache 2.0. The files of MimicNow that we changed are listed in
 [docs/CHANGES.md](docs/CHANGES.md); [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) have the notices of all code and data we use.

@@ -3,9 +3,7 @@ __pycache__/
 .toolchain
 IsaacLab/
 runs/
-data/bones_seed/
 *.pt
-!data/g1_description/*.pt
 !data/k1_description/*.pt
 .uvtool/
 data/k1_motions/

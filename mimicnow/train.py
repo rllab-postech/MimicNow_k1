@@ -1,4 +1,4 @@
-"""MimicNow training on BONES-SEED: collect -> fit the world model -> actor and critic on imagined rollouts.
+"""MimicNow training: collect -> fit the world model -> actor and critic on imagined rollouts.
 
 On top of SuperMimic's loop: world-model exams of every clip, review resets of the segments at risk, reverse
 bisection resets, carried simulator states, a replay archive, paired local search in the held-out environments,

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Train MimicNow from a YAML config, optionally evaluate the hand-in checkpoint.
 
-  python scripts/train.py --config configs/mimicnow.yaml --seed 0 --run-dir runs/<name> \
+  python scripts/train.py --config configs/mimicnow_k1.yaml --seed 0 --run-dir runs/<name> \
       [--max-wall-seconds 900] [--cache-dir runs/code_cache] [--evaluate]
 
 The process clock starts before argparse, YAML, Torch, CUDA, data or simulator imports: the budget covers

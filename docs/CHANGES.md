@@ -1,10 +1,11 @@
 # Changes to MimicNow
 
-Compared with [wangyenjen/MimicNow](https://github.com/wangyenjen/MimicNow) at commit 21462c9. Later commits, up to 9f7462d, change only its README and notices; they are taken over in
-`NOTICE`, `THIRD_PARTY_NOTICES.md` and `docs/MIMICNOW.md`.
+Compared with [wangyenjen/MimicNow](https://github.com/wangyenjen/MimicNow) at commit 21462c9. Later commits, up to 9f7462d, change only its README and notices; the notices are taken over in
+`NOTICE` and `THIRD_PARTY_NOTICES.md`.
 
-**Robot selection** (`robot: g1 | k1 | k1_guard` in the config). The robot's values moved from `mimicnow/robot.py` to `robot_g1.py`; `robot_k1.py` is new. Sizes that were fixed
-to 29 joints now follow the robot.
+**The K1 instead of the Unitree G1.** The robot's values moved from `mimicnow/robot.py` to `robot_k1.py` (`robot: k1`, or `k1_guard` for a K1 with added parts); sizes that were
+fixed to 29 joints follow the robot. Removed: the G1's model (`data/g1_*`), policies (`checkpoints/mimicnow_seed*.pt`) and config (`configs/mimicnow.yaml`), and the tools and clip
+list for the BONES-SEED motions (`tools/download_bones_seed.py`, `prepare_bones_seed.py`, `prepare_curricula.py`). They are in the original.
 
 **New training options**, off by default: `root_feedback`, `reward_root_pos_std`, `reward_linvel_std`, `reward_action_rate`, `reward_foot_contact`, `reward_joint_speed`, `reward_impact`, `state_t1_max_s`, `command_delay_ms`.
 For the last one the world model and the critic have one more input, the delay, also when it is off.
@@ -21,6 +22,7 @@ Modified files of the original:
 - `README.md`
 - `mimicnow/action_prior.py`
 - `mimicnow/actor_critic.py`
+- `mimicnow/adaptive_actor_replay.py`
 - `mimicnow/body_positions.py`
 - `mimicnow/buffer.py`
 - `mimicnow/collector.py`
@@ -42,8 +44,9 @@ Modified files of the original:
 - `mimicnow/train.py`
 - `mimicnow/world_learner.py`
 - `scripts/evaluate.py`
+- `scripts/train.py`
+- `scripts/warm_cache.py`
 - `tools/fit_body_gaps.py`
 - `tools/fit_leg_gap.py`
-- `tools/prepare_bones_seed.py`
 
 All other files that the original does not have are new.
