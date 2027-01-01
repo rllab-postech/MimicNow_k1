@@ -1,4 +1,5 @@
-"""Cost of coming down hard on the floor, for rolls (``reward_impact``): imagination only, the evaluation does not count it."""
+"""Cost of coming down hard on the floor, for rolls (``reward_impact``, ``reward_impact_guard``): imagination only, the evaluation does not
+count it."""
 
 import mujoco
 import numpy as np
@@ -31,15 +32,47 @@ class FloorImpact:
                 b = int(m.body_parentid[b])
             at.append((v - d.xpos[b]) @ d.xmat[b].reshape(3, 3))
             body += [kin.body_names.index(m.body(b).name)] * len(v)
-        self.kin = kin
-        self.body = torch.tensor(body, device=device)
-        self.at = torch.tensor(np.concatenate(at), dtype=torch.float32, device=device)
+        self.set_points(kin, device, body, np.concatenate(at))
 
-    def __call__(self, S, near=0.05, free=0.5):
-        """Downward speed [m/s] above ``free`` of the points within about ``near`` [m] of the floor, largest over the points."""
+    def set_points(self, kin, device, body, at, radius=0.0, near=0.05):
+        self.kin, self.near = kin, near
+        self.body = torch.tensor(body, device=device)
+        self.at = torch.tensor(np.asarray(at), dtype=torch.float32, device=device)
+        self.radius = torch.tensor(radius, dtype=torch.float32, device=device)
+
+    def __call__(self, S, free=0.5):
+        """Downward speed [m/s] above ``free`` of the points within about ``self.near`` [m] of the floor, largest over the points."""
         P, B, V, W = self.kin.forward(*S, all_bodies=True)
         arm = (B[..., self.body, :, :] @ self.at.unsqueeze(-1)).squeeze(-1)
-        z, w = P[..., self.body, 2] + arm[..., 2], W[..., self.body, :]
+        z, w = P[..., self.body, 2] + arm[..., 2] - self.radius, W[..., self.body, :]
         down = -(V[..., self.body, 2] + w[..., 0] * arm[..., 1] - w[..., 1] * arm[..., 0])
-        cost = torch.relu(down - free) * torch.sigmoid((near - z) / 0.01)
+        cost = torch.relu(down - free) * torch.sigmoid((self.near - z) / 0.01)
         return cost.amax(-1) * CONTROL_DT
+
+
+class GuardImpact(FloorImpact):
+    """The same for a guard on the robot (collision shapes named ``guard_*``: capsules and spheres). It reaches the floor before the links
+    behind it, so ``FloorImpact`` alone does not see it land."""
+
+    def __init__(self, kin, device):
+        m = mujoco.MjModel.from_xml_path(MJCF_PATH)
+        d = mujoco.MjData(m)
+        mujoco.mj_kinematics(m, d)
+        self.parts, body, at, radius = [], [], [], []
+        capsule, sphere = int(mujoco.mjtGeom.mjGEOM_CAPSULE), int(mujoco.mjtGeom.mjGEOM_SPHERE)
+        for g in np.flatnonzero(m.geom_contype > 0):
+            name, kind, b = m.geom(g).name, int(m.geom_type[g]), int(m.geom_bodyid[g])
+            if not name.startswith("guard_") or kind not in (capsule, sphere):
+                continue
+            self.parts.append(name)
+            while m.body(b).name not in kin.body_names:  # fixed to its parent
+                b = int(m.body_parentid[b])
+            half = m.geom_size[g, 1] if kind == capsule else 0.0
+            for end in (-half, half) if half else (0.0,):
+                x = d.geom_xpos[g] + end * d.geom_xmat[g].reshape(3, 3)[:, 2]
+                at.append((x - d.xpos[b]) @ d.xmat[b].reshape(3, 3))
+                body.append(kin.body_names.index(m.body(b).name))
+                radius.append(m.geom_size[g, 0])
+        if not body:
+            raise ValueError("reward_impact_guard needs a robot with collision capsules or spheres named guard_* (robot: k1_guard)")
+        self.set_points(kin, device, body, at, radius, near=0.03)

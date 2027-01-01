@@ -24,6 +24,8 @@ from .start_memory import StartMemory
 class ActorCriticLearner:
     def __init__(self, pi, wm, critic, mdp, motion, args, clock, policy_average, device):
         self.w_contact, self.w_speed, self.w_impact = args.reward_foot_contact, args.reward_joint_speed, args.reward_impact
+        self.w_guard, self.w_torque, self.w_symmetry = args.reward_impact_guard, args.reward_torque, args.reward_symmetry
+        self.keep_policy = False  # fit the critic only
         self.pi, self.wm, self.critic, self.mdp, self.motion = pi, wm, critic, mdp, motion
         self.args, self.clock, self.policy_average = args, clock, policy_average
         # SOAP on the actor, encoder at a reduced learning rate; steps between basis refreshes replay a CUDA graph
@@ -77,6 +79,12 @@ class ActorCriticLearner:
         r = self.mdp.reward(S, f, a, a_prev, w_contact=self.w_contact, w_speed=self.w_speed)
         if self.w_impact:
             r = r - self.w_impact * self.mdp.impact(S)
+        if self.w_guard:
+            r = r - self.w_guard * self.mdp.guard_impact(S)
+        if self.w_torque:
+            r = r - self.w_torque * self.mdp.torque(S, a)
+        if self.w_symmetry:
+            r = r - self.w_symmetry * self.mdp.asymmetry(S, f)
         return r, self.mdp.soft_termination(S, f)
 
     def _critic_input(self, S, f, xi_n, g):
@@ -131,8 +139,9 @@ class ActorCriticLearner:
             torch._foreach_mul_([p.grad for p in self.pi.parameters()], scale)
             ring[self._gn_pos] = torch.where(finite, out["gn"], med)
             self._gn_pos = (self._gn_pos + 1) % args.actor_spike_window
-            self.opt_pi.step()
-            self.policy_average.update_gated(self.pi, cumulative_seconds, finite)
+            if not self.keep_policy:
+                self.opt_pi.step()
+                self.policy_average.update_gated(self.pi, cumulative_seconds, finite)
         for module in frozen:
             module.requires_grad_(True)
         started = clock.elapsed()

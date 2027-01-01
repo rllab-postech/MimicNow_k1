@@ -34,6 +34,21 @@ sets `state_t1_max_s: 720` for such motions.
 **Late commands:** `command_delay_ms: 20` trains every robot with its own delay of 0 to 20 ms. A forward roll trained with it also stood 40 ms in MuJoCo; without it most robots fell at
 30 ms. It is off by default.
 
+**Continue instead of starting again:** `python3 k1.py train roll --continue` starts from the newest policy of the motion, `--continue FILE.pt` from any other one of the K1, with or
+without added parts. The world model and the critic are not saved: they learn first (about four minutes), then the policy changes at a quarter of the usual rate. Two trainings with the
+same settings can end differently well; going on from a good policy after a change of the config kept what it could do. Tried with a forward roll, twice 25 minutes.
+
+**Habits of a policy** that the score hardly shows, each a line in the config and off by default:
+
+| option | costs reward when | tried with |
+|---|---|---|
+| `reward_torque` | a command asks a motor for more than 90% of its torque limit | 4 |
+| `reward_symmetry` | legs, waist or pelvis are not left-right symmetric where the reference is | 4 |
+| `reward_impact_guard` | the surface of a guard (collision capsules and spheres named `guard_*`) comes down faster than 0.5 m/s. `reward_impact` sees only the robot behind it | 20 |
+
+In the forward roll with a guard, the policy had twisted its legs by 40 degrees and always landed on one side. Continued with these three, 3 degrees and a load on both sides; the
+shoulders were at their torque limit for 0 instead of 0.13 s (medians of 30 rolls in MuJoCo). The force of the whole landing did not fall: 3.7 instead of 3.4 times the weight.
+
 **A K1 with added parts**, for example a guard: `MIMICNOW_ROBOT=k1_guard .venv/bin/python tools/prepare_k1.py --model DESCRIPTION/mujoco/NAME/k1.xml --motions ...`, where the MJCF
 has the K1's joints. `--clear-floor` raises a motion where the new part would be in the floor; `test_robot_policy.py` and `measure_impacts.py` take the part's `scene.xml` as `--model`.
 `measure_impacts.py --model A/scene.xml B/scene.xml` compares several, with a policy or with `--falls 400`; collision shapes named `guard_*` are listed apart from the bare link.

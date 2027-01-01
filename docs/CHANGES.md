@@ -7,8 +7,9 @@ Compared with [wangyenjen/MimicNow](https://github.com/wangyenjen/MimicNow) at c
 fixed to 29 joints follow the robot. Removed: the G1's model (`data/g1_*`), policies (`checkpoints/mimicnow_seed*.pt`) and config (`configs/mimicnow.yaml`), and the tools and clip
 list for the BONES-SEED motions (`tools/download_bones_seed.py`, `prepare_bones_seed.py`, `prepare_curricula.py`). They are in the original.
 
-**New training options**, off by default: `root_feedback`, `reward_root_pos_std`, `reward_linvel_std`, `reward_action_rate`, `reward_foot_contact`, `reward_joint_speed`, `reward_impact`, `state_t1_max_s`, `command_delay_ms`.
-For the last one the world model and the critic have one more input, the delay, also when it is off.
+**New training options**, off by default: `root_feedback`, `reward_root_pos_std`, `reward_linvel_std`, `reward_action_rate`, `reward_foot_contact`, `reward_joint_speed`, `reward_impact`, `state_t1_max_s`, `command_delay_ms`,
+`reward_impact_guard`, `reward_torque`, `reward_symmetry`, `init_policy`, `critic_only_iters`.
+For `command_delay_ms` the world model and the critic have one more input, the delay, also when it is off.
 
 **`scripts/evaluate.py --states-dir`** also saves how the robot moved, for a video of the very run that was scored.
 

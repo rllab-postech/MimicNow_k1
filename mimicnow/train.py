@@ -106,6 +106,18 @@ if args.reward_impact:
     from mimicnow.impact import FloorImpact
     mdp.impact = FloorImpact(kin, dev)
     print(f"impact cost: weight {args.reward_impact:g}, parts {', '.join(mdp.impact.parts)}", flush=True)
+if args.reward_impact_guard:
+    from mimicnow.impact import GuardImpact
+    mdp.guard_impact = GuardImpact(kin, dev)
+    print(f"guard impact cost: weight {args.reward_impact_guard:g}, {len(mdp.guard_impact.parts)} shapes", flush=True)
+if args.reward_torque:
+    from mimicnow.habits import TorqueDemand
+    mdp.torque = TorqueDemand(dev)
+    print(f"torque cost: weight {args.reward_torque:g}", flush=True)
+if args.reward_symmetry:
+    from mimicnow.habits import Asymmetry
+    mdp.asymmetry = Asymmetry(motion, dev)
+    print(f"symmetry cost: weight {args.reward_symmetry:g}, reference symmetric {float(mdp.asymmetry.frames.mean()):.0%} of the time", flush=True)
 if args.command_delay_ms:
     print(f"commands arrive 0 to {args.command_delay_ms:g} ms late", flush=True)
 if not bool((motion.clip_len > H).any()):
@@ -118,6 +130,13 @@ if args.fp8:
 print(f"FP8 world-model layers: {fp8.convert(wm) if args.fp8 else 0}", flush=True)
 pi = Policy(OBS_DIM, GOAL_DIM * K, hist=args.hist, hidden=tuple(args.policy_hidden),
             action_prior=args.action_prior, action_prior_rho=args.action_prior_rho).to(dev)
+if args.init_policy:
+    start = torch.load(args.init_policy, map_location=dev, weights_only=False)
+    for key in ("policy_hidden", "root_feedback"):
+        if start["args"].get(key, 0.) != getattr(args, key):
+            raise ValueError(f"{args.init_policy} was trained with {key} {start['args'].get(key)}, this config has {getattr(args, key)}")
+    pi.load_state_dict(start["pi"])
+    print(f"policy continues from {args.init_policy}", flush=True)
 pi.set_symmetric(True)  # left-right symmetric by construction: one network, mirrored second pass
 print(f"FP8 policy layers (actor update): {fp8.convert(pi) if args.fp8 else 0}", flush=True)
 critic = TwinCritic(INV_DIM + CRITIC_EXTRA + GOAL_DIM * K, args.critic_smoothness).to(dev)
@@ -341,6 +360,7 @@ with launch_simulation(sim_cfg, args):
         lr = set_lrs(it)
         if actor_start_it is None and it >= args.wm_only_iters:
             actor_start_it = it
+        learner.keep_policy = actor_start_it is not None and it < actor_start_it + args.critic_only_iters
         step_acc += 1.0 / args.utd
         n = int(step_acc)
         step_acc -= n

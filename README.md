@@ -48,6 +48,7 @@ The download is about 40 MB; without `--depth 1` about 350 MB more, the original
 python3 k1.py setup --video                                             # once, about 16 GB, no account needed
 python3 k1.py video clip.mp4 --name my_dance --start 5 --duration 30    # motion + preview video
 python3 k1.py train my_dance                                            # 45 minutes: policy, score, video (--minutes 15 for a first look)
+python3 k1.py train my_dance --continue                                 # optional, 25 minutes: train that policy further
 python3 k1.py export my_dance                                           # files for the real robot, tested in MuJoCo
 python3 k1.py deploy my_dance --host root@k1-SERIAL.local               # onto the robot; it does not move
 ```

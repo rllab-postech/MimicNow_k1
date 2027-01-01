@@ -7,6 +7,7 @@
     python k1.py video clip.mp4 --name my_dance     person video -> K1 motion, with a preview to look at
     python k1.py mocap roll                         motion capture -> K1 motion: run, dive roll, run (no video needed)
     python k1.py train my_dance [--minutes 45]      train, evaluate and record a video ("dance": the two dances of ROBOTIS)
+    python k1.py train my_dance --continue          train the newest policy further, for example after a change of the config
     python k1.py play my_dance                      record the newest policy of a motion again
     python k1.py export my_dance                    write the files for the robot and test them in MuJoCo with delays, noise and pushes
     python k1.py deploy my_dance --host ROBOT       copy, install, build and check them on the robot, which does not move
@@ -112,8 +113,9 @@ class Motion:
             sys.exit(f"{self.name!r} is not trained yet: python k1.py train {self.name}")
         return found[-1]
 
-    def run_config(self, run_dir, position):
-        """The config of a run. The position is an input only on request: a real robot does not know it (older configs have it on)."""
+    def run_config(self, run_dir, position, start=None):
+        """The config of a run. The position is an input only on request: a real robot does not know it (older configs have it on).
+        ``start``: the checkpoint to continue from."""
         text = re.sub(r"(?m)^(root_feedback|reward_root_pos_std):.*\n?", "", self.config.read_text())
         if position:
             text = (
@@ -130,6 +132,10 @@ class Motion:
                 text.rstrip()
                 + "\n\n# One or two clips that stay hard: the learning rate comes down after 12 minutes at the latest\nstate_t1_max_s: 720\n"
             )
+        if start:  # world model and critic start anew: they learn first, then the policy changes at a quarter of the usual rate
+            settings = dict(init_policy=start, wm_only_iters=700, critic_only_iters=300, policy_lr=1.5e-4, state_t1_max_s=420)
+            text = re.sub(rf"(?m)^({'|'.join(settings)}):.*\n?", "", text).rstrip() + "\n\n# Continue from a trained policy\n"
+            text += "".join(f"{k}: {v}\n" for k, v in settings.items())
         path = run_dir.with_name(run_dir.name + ".yaml")
         path.parent.mkdir(exist_ok=True)
         path.write_text(text)
@@ -221,9 +227,14 @@ def train(args):
         sys.exit("--robot and --know-position exclude each other")
     motion = Motion(args.name)
     motion.prepare()
-    minutes = args.minutes or (30 if motion.dance else 45)
+    start = args.start and (Path(args.start).resolve() if args.start != "newest" else robot_files(motion)[0])
+    if args.start == "newest" and args.know_position:
+        start = motion.newest(position=True) / "final.pt"
+    if start and not start.is_file():
+        sys.exit(f"There is no policy {start}")
+    minutes = args.minutes or (25 if start else 30 if motion.dance else 45)
     out = motion.new_run()
-    config = motion.run_config(out, args.know_position)
+    config = motion.run_config(out, args.know_position, start)
     script(
         "scripts/train.py", config=config, run_dir=out, cache_dir="runs/code_cache", max_wall_seconds=round(60 * minutes), seed=args.seed
     )
@@ -333,7 +344,15 @@ def main():
     c.set_defaults(go=mocap)
     c = sub.add_parser("train", help="train, evaluate and record a video")
     c.add_argument("name")
-    c.add_argument("--minutes", type=float, help="Training time (default: 45; dance: 30)")
+    c.add_argument("--minutes", type=float, help="Training time (default: 45; dance: 30; --continue: 25)")
+    c.add_argument(
+        "--continue",
+        dest="start",
+        nargs="?",
+        const="newest",
+        metavar="CHECKPOINT",
+        help="Start from a trained policy: the newest of this motion, or this .pt file",
+    )
     c.add_argument("--seed", type=int, default=0)
     c.set_defaults(go=train)
     c.add_argument(

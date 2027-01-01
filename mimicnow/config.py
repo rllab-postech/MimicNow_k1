@@ -114,6 +114,11 @@ def build_parser():
     p.add_argument("--command_delay_ms", type=float, default=0., help="Commands reach the motors up to this many ms late, at most one control step of 20 ms; every environment has its own delay (0: off, as in the paper)")
     p.add_argument("--reward_joint_speed", type=float, default=0., help="Weight of the cost of joints faster than 80%% of their motor's limit (0: off, as in the paper)")
     p.add_argument("--reward_impact", type=float, default=0., help="Weight of the cost of hips, trunk and head coming down on the floor faster than 0.5 m/s, for rolls (0: off, as in the paper)")
+    p.add_argument("--reward_impact_guard", type=float, default=0., help="The same for the surface of a guard (shapes named guard_*), which reaches the floor first (0: off, as in the paper)")
+    p.add_argument("--reward_torque", type=float, default=0., help="Weight of the cost of commands that ask a motor for more than 90%% of its torque limit (0: off, as in the paper)")
+    p.add_argument("--reward_symmetry", type=float, default=0., help="Weight of the cost of legs, waist or pelvis that are not left-right symmetric where the reference is (0: off, as in the paper)")
+    p.add_argument("--init_policy", default="", help="Continue from the policy of this checkpoint; the world model and the critic are not saved and start anew")
+    p.add_argument("--critic_only_iters", type=int, default=0, help="Iterations after wm_only_iters that fit the critic and keep the policy (for init_policy)")
     p.add_argument("--root_feedback", type=float, default=0., help="Observe the horizontal offset to the reference root, up to this many metres (0: off)")
     return p
 
