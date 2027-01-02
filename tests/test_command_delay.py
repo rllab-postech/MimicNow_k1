@@ -6,7 +6,7 @@ import torch
 
 
 def test_late_action():
-    from mimicnow.mdp import NUM_J, XI_COM, XI_DIM, XI_LATE, late_action, normalize_xi
+    from mimicnow.mdp import NUM_J, XI_COM, XI_DIM, XI_LATE, XI_TILT, late_action, normalize_xi
 
     xi = torch.zeros(3, XI_DIM)
     xi[:, XI_LATE] = torch.tensor([0.0, 0.5, 1.0])  # 0, 10 and 20 ms
@@ -14,7 +14,7 @@ def test_late_action():
     assert late_action(now, before, xi)[:, 0].tolist() == [4.0, 3.0, 2.0]
     assert torch.equal(late_action(now, torch.zeros_like(before), xi), now)  # an episode's first command
     assert torch.equal(late_action(now, before, torch.zeros_like(xi)), now)  # off: nothing changes
-    assert XI_LATE == XI_COM + 3 == XI_DIM - 1 and normalize_xi(xi).shape == xi.shape
+    assert XI_LATE == XI_COM + 3 == XI_TILT - 1 == XI_DIM - 3 and normalize_xi(xi).shape == xi.shape
 
 
 def test_setting():

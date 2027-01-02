@@ -82,7 +82,7 @@ def main():
             "This policy observes its position, which the robot does not know. Train one for the robot: python k1.py train NAME"
         )
     from mimicnow.kinematics import RobotKinematics
-    from mimicnow.mdp import MDP, NUM_J, OBS_DIM
+    from mimicnow.mdp import MDP, NUM_J, OBS_DIM, XI_DIM
     from mimicnow.motion import MotionLib
     from mimicnow.robot import JOINT_NAMES, _kd, _kp, action_scale, default_joint_pos_list, motor_of
     from mimicnow.robot_runtime import PolicyInput, load_network
@@ -153,7 +153,7 @@ def main():
                 f = torch.tensor([first + i])
                 p_, R, v, w, q, qd = (x.clone() for x in motion.ref_state(f))
                 q, qd = q + 0.1 * torch.randn(q.shape, generator=generator), qd + torch.randn(qd.shape, generator=generator)
-                o = mdp.obs((p_, R, v, w, q, qd), action, torch.zeros(1, 1 + NUM_J + 3), f)
+                o = mdp.obs((p_, R, v, w, q, qd), action, torch.zeros(1, XI_DIM), f)
                 past = o.unsqueeze(1).repeat(1, history, 1) if past is None else torch.cat((past[:, 1:], o.unsqueeze(1)), 1)
                 goal = motion.goal(f, frames)
                 gyro = (R.transpose(-1, -2) @ w.unsqueeze(-1)).squeeze(-1)

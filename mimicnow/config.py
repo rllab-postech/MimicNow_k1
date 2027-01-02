@@ -112,9 +112,14 @@ def build_parser():
     p.add_argument("--reward_root_pos_std", type=float, default=0.3, help="Tolerance of the root position [m]")
     p.add_argument("--reward_foot_contact", type=float, default=0., help="Weight of the foot contact term (0: off, as in the paper)")
     p.add_argument("--command_delay_ms", type=float, default=0., help="Commands reach the motors up to this many ms late, at most one control step of 20 ms; every environment has its own delay (0: off, as in the paper)")
+    p.add_argument("--floor_tilt", type=float, default=0., help="The floor is tilted by up to this many degrees in any direction, differently in every environment; a fifth of them stay level (0: off, as in the paper)")
     p.add_argument("--reward_joint_speed", type=float, default=0., help="Weight of the cost of joints faster than 80%% of their motor's limit (0: off, as in the paper)")
     p.add_argument("--reward_impact", type=float, default=0., help="Weight of the cost of hips, trunk and head coming down on the floor faster than 0.5 m/s, for rolls (0: off, as in the paper)")
     p.add_argument("--reward_impact_guard", type=float, default=0., help="The same for the surface of a guard (shapes named guard_*), which reaches the floor first (0: off, as in the paper)")
+    p.add_argument("--reward_impact_feet", type=float, default=0., help="The same for the soles coming down faster than 1.2 m/s (0: off, as in the paper)")
+    p.add_argument("--reward_impact_hands", type=float, default=0., help="The same for the hands coming down faster than 0.8 m/s (0: off, as in the paper)")
+    p.add_argument("--entry_states", default="", help="States of a running policy (.npz, mimicnow/running_starts.py): episodes of clips named *_entry start in them")
+    p.add_argument("--entry_share", type=float, default=0.5, help="Share of all training resets that start so")
     p.add_argument("--reward_torque", type=float, default=0., help="Weight of the cost of commands that ask a motor for more than 90%% of its torque limit (0: off, as in the paper)")
     p.add_argument("--reward_symmetry", type=float, default=0., help="Weight of the cost of legs, waist or pelvis that are not left-right symmetric where the reference is (0: off, as in the paper)")
     p.add_argument("--init_policy", default="", help="Continue from the policy of this checkpoint; the world model and the critic are not saved and start anew")
@@ -131,6 +136,8 @@ def parse_args(argv=None, extend=None):
     args = p.parse_args(argv)
     if not 0 <= args.command_delay_ms <= 20:
         p.error("command_delay_ms has to be between 0 and 20")
+    if not 0 <= args.floor_tilt <= 15:
+        p.error("floor_tilt has to be between 0 and 15")
     if args.hist != 10 or args.goal_frames != 10:
         p.error("The benchmark's observation protocol needs hist=10 and goal_frames=10")
     if args.search_groups * args.search_variants != args.validation_envs:

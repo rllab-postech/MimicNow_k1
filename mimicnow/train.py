@@ -110,6 +110,14 @@ if args.reward_impact_guard:
     from mimicnow.impact import GuardImpact
     mdp.guard_impact = GuardImpact(kin, dev)
     print(f"guard impact cost: weight {args.reward_impact_guard:g}, {len(mdp.guard_impact.parts)} shapes", flush=True)
+if args.reward_impact_feet:
+    from mimicnow.impact import FeetImpact
+    mdp.feet_impact = FeetImpact(kin, dev)
+    print(f"feet impact cost: weight {args.reward_impact_feet:g}", flush=True)
+if args.reward_impact_hands:
+    from mimicnow.impact import HandImpact
+    mdp.hand_impact = HandImpact(kin, dev)
+    print(f"hand impact cost: weight {args.reward_impact_hands:g}, parts {', '.join(mdp.hand_impact.parts)}", flush=True)
 if args.reward_torque:
     from mimicnow.habits import TorqueDemand
     mdp.torque = TorqueDemand(dev)
@@ -120,6 +128,8 @@ if args.reward_symmetry:
     print(f"symmetry cost: weight {args.reward_symmetry:g}, reference symmetric {float(mdp.asymmetry.frames.mean()):.0%} of the time", flush=True)
 if args.command_delay_ms:
     print(f"commands arrive 0 to {args.command_delay_ms:g} ms late", flush=True)
+if args.floor_tilt:
+    print(f"floors tilted by up to {args.floor_tilt:g} degrees", flush=True)
 if not bool((motion.clip_len > H).any()):
     raise ValueError("Motion library has no valid imagination horizon")
 wm = WorldModel(hidden=tuple(args.wm_hidden), semi_implicit=args.wm_semi_implicit).to(dev)
@@ -186,9 +196,13 @@ TrackingSim = training_sim_class(training_envs=args.num_envs - args.validation_e
 with launch_simulation(sim_cfg, args):
     collection_mdp = MDP(kin, motion, mdp.default_q, cfg=mdp.cfg)
     env = TrackingSim(sim_cfg, args.num_envs, motion, collection_mdp, gamma=args.gamma,
-                      max_episode_steps=args.max_episode_steps, command_delay_ms=args.command_delay_ms)
+                      max_episode_steps=args.max_episode_steps, command_delay_ms=args.command_delay_ms, floor_tilt=args.floor_tilt)
     if args.start_gap:  # feasible start states: legs closer than start_gap at a clip's first frame are moved apart
         start_state.install(env, kin, args.start_gap)
+    if args.entry_states:
+        from mimicnow.running_starts import RunningStarts
+        env.running_starts = RunningStarts(args.entry_states, motion, env.default_q, env.alpha, args.entry_share, dev)
+        print(f"starts out of running: {len(env.running_starts.z)} states, {len(env.running_starts.starts)} clips, share {args.entry_share:g}", flush=True)
     fs = env.failure_sampler
 
     # review: segments at risk are practised from their start, climbing review levels until a clean exam

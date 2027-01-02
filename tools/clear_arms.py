@@ -24,7 +24,8 @@ def contacts(job):
     adr = [m.jnt_qposadr[m.joint(n).id] for n in names]
     ids = [m.joint(f"{side}_{j}_joint").id for j in ARM]
     geoms = lambda bodies: [g for g in range(m.ngeom) if m.body(m.geom_bodyid[g]).name in bodies and m.geom_contype[g]]  # noqa: E731
-    arm, body = geoms((f"{side}_elbow_link", f"{side}_wrist_roll_rubber_hand")), geoms(BODY)
+    guard = tuple(m.body(b).name for b in range(m.nbody) if m.body(b).name.startswith("guard_"))  # parts added to the trunk
+    arm, body = geoms((f"{side}_elbow_link", f"{side}_wrist_roll_rubber_hand")), geoms(BODY + guard)
     gap, grad, line = np.full((len(q), KEEP), REACH), np.zeros((len(q), KEEP, 5)), np.zeros(6)
     for t in range(len(q)):
         d.qpos[:3], d.qpos[3:7], d.qpos[adr] = p[t], quat[t], q[t]
@@ -49,6 +50,7 @@ def contacts(job):
 def solve(shift, gap, grad, want, low, high, stiff, weight=3000.0):
     """Next correction (N, 5): small, smooth (``stiff``), and regaining the missing distances, linearized at ``shift``."""
     N = len(shift)
+    want = want[:, None]
     need = want - gap + np.einsum("tkj,tj->tk", grad, shift)  # what grad . correction has to reach
     active = (want - gap > 0) * weight
     A = np.eye(5)[None] + np.einsum("tki,tkj,tk->tij", grad, grad, active)
@@ -67,6 +69,7 @@ def solve(shift, gap, grad, want, low, high, stiff, weight=3000.0):
 
 def clear_arms(p, quat, q, names, xml, want, limits, rounds=60, stiff=50.0, workers=None):
     """Joints with the arms at least ``want`` [m] away from the body where possible, and a line that says what happened."""
+    want = np.broadcast_to(np.asarray(want, float), len(q))  # one distance, or one per frame
     q, workers = q.copy(), workers or max(min((os.cpu_count() or 2) // 3, 10), 1)
     cuts = np.linspace(0, len(q), 4 * workers + 1).astype(int)
     cuts = [(a, b) for a, b in zip(cuts, cuts[1:]) if b > a]
@@ -84,7 +87,7 @@ def clear_arms(p, quat, q, names, xml, want, limits, rounds=60, stiff=50.0, work
                 score = np.maximum(want - gap[:, 0], 0).sum()
                 if best is None or score < best[0]:
                     best = score, shift.copy(), gap[:, 0].copy()
-                if gap.min() > want - 0.003:
+                if (gap.min(1) > want - 0.003).all():
                     break
                 shift = solve(shift, gap, grad, want, low, high, stiff)
             q[:, columns] = start + best[1]

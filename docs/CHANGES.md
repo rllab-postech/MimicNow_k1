@@ -8,8 +8,8 @@ fixed to 29 joints follow the robot. Removed: the G1's model (`data/g1_*`), poli
 list for the BONES-SEED motions (`tools/download_bones_seed.py`, `prepare_bones_seed.py`, `prepare_curricula.py`). They are in the original.
 
 **New training options**, off by default: `root_feedback`, `reward_root_pos_std`, `reward_linvel_std`, `reward_action_rate`, `reward_foot_contact`, `reward_joint_speed`, `reward_impact`, `state_t1_max_s`, `command_delay_ms`,
-`reward_impact_guard`, `reward_torque`, `reward_symmetry`, `init_policy`, `critic_only_iters`.
-For `command_delay_ms` the world model and the critic have one more input, the delay, also when it is off.
+`reward_impact_guard`, `reward_impact_feet`, `reward_impact_hands`, `reward_torque`, `reward_symmetry`, `init_policy`, `critic_only_iters`, `floor_tilt`, `entry_states`, `entry_share`.
+The world model and the critic have three more inputs, the delay of `command_delay_ms` and the two of `floor_tilt`, also when these are off.
 
 **`scripts/evaluate.py --states-dir`** also saves how the robot moved, for a video of the very run that was scored.
 

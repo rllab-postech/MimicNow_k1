@@ -24,9 +24,10 @@ STATE_DIM = 13 + 2 * NUM_J  # position 3, quaternion 4, velocities 3 + 3, joints
 # the policy can correct its drift. Needs a position estimate on a real robot. Read once, at import, like MIMICNOW_ROBOT.
 ROOT_FEEDBACK = float(os.environ.get("MIMICNOW_ROOT_FEEDBACK", "0"))
 OBS_DIM = 3 * NUM_J + 3 + 3 + 6 + (3 if ROOT_FEEDBACK else 0)
-XI_DIM = 1 + NUM_J + 3 + 1  # friction, joint offsets, torso com offset, command delay (share of a control step)
+XI_DIM = 1 + NUM_J + 3 + 1 + 2  # friction, joint offsets, torso com offset, command delay (share of a control step), floor tilt
 XI_COM = 1 + NUM_J  # first column of the torso com offset
 XI_LATE = XI_COM + 3  # column of the command delay
+XI_TILT = XI_LATE + 1  # first column of the floor tilt: gravity's direction along the floor's x and y (0, 0: level)
 GOAL_DIM = 15 + 2 * NUM_J  # features of one goal frame (motion.goal)
 
 # Table A.1 sensor noise (uniform half-widths), plus the reference-relative orientation
@@ -90,6 +91,22 @@ def invariant_features(S) -> torch.Tensor:
 INV_DIM = 1 + 6 + 3 + 3 + 2 * NUM_J
 
 
+def gravity_frame(xi):
+    """The simulated floor is always the plane z = 0; on a tilted floor gravity is not along -z. Returns the rotation from axes with gravity along
+    -z, in which the robot's IMU measures, to the floor's: the smallest one."""
+    x, y = -xi[..., XI_TILT], -xi[..., XI_TILT + 1]
+    z = torch.sqrt((1 - x * x - y * y).clamp(min=0.5))
+    k = 1 / (1 + z)
+    return torch.stack((1 - k * x * x, -k * x * y, x, -k * x * y, 1 - k * y * y, y, -x, -y, z), -1).unflatten(-1, (3, 3))
+
+
+def context_in_heading(S, xi):
+    """The simulation context for a network that sees the state relative to the robot's heading: the tilt as well."""
+    tilt = torch.cat((xi[..., XI_TILT:], torch.zeros_like(xi[..., :1])), -1)
+    tilt = (yaw_mat(S[1]).transpose(-1, -2) @ tilt.unsqueeze(-1)).squeeze(-1)
+    return torch.cat((xi[..., :XI_TILT], tilt[..., :2]), -1)
+
+
 class MDP:
     def __init__(self, kin: RobotKinematics, motion: MotionLib, default_q: torch.Tensor, cfg: RewardCfg = RewardCfg()):
         self.kin, self.motion, self.cfg = kin, motion, cfg
@@ -99,7 +116,7 @@ class MDP:
         dev = default_q.device
         self.obs_noise = OBS_NOISE.to(dev)
         self.ref_down = None
-        self.impact = self.guard_impact = self.torque = self.asymmetry = None  # impact.py, habits.py: set by the trainer if they have a weight
+        self.impact = self.guard_impact = self.feet_impact = self.hand_impact = self.torque = self.asymmetry = None  # impact.py, habits.py: set by the trainer if they have a weight
         self.speed_limit = torch.tensor([motor_of(n)[1] for n in JOINT_NAMES], device=dev)
 
     @torch.no_grad()
@@ -132,8 +149,9 @@ class MDP:
         p, R, v, w, q, qd = S
         Rt = R.transpose(-1, -2)
         dq0 = xi[..., 1:XI_COM]
-        g_b = -R[..., 2, :]  # R^T (0,0,-1)
-        rel = mat_to_6d(Rt @ self.motion.root_R[f])
+        level = Rt @ gravity_frame(xi)  # the transposed orientation in the IMU's axes
+        g_b = -level[..., 2]  # gravity's direction in the body frame
+        rel = mat_to_6d(level @ self.motion.root_R[f])
         o = (q - self.default_q - dq0, qd, (Rt @ w.unsqueeze(-1)).squeeze(-1), g_b, a_prev, rel)
         if ROOT_FEEDBACK:
             e = (self.motion.root_p[f] - p)[..., :2]
@@ -227,7 +245,7 @@ class MDP:
         e_body = (Ht.unsqueeze(-3) @ (ref_bp - bp).unsqueeze(-1)).squeeze(-1).flatten(-2)
         e_root = (Ht @ (rp - p).unsqueeze(-1)).squeeze(-1)
         rel = mat_to_6d(R.transpose(-1, -2) @ rR)
-        return torch.cat((invariant_features(S), m.q[f] - q, e_body, e_root, rel, xi), -1)
+        return torch.cat((invariant_features(S), m.q[f] - q, e_body, e_root, rel, context_in_heading(S, xi)), -1)
 
 
 CRITIC_EXTRA = NUM_J + len(TRACKED_BODIES) * 3 + 3 + 6 + XI_DIM
@@ -235,7 +253,7 @@ CRITIC_EXTRA = NUM_J + len(TRACKED_BODIES) * 3 + 3 + 6 + XI_DIM
 
 def normalize_xi(xi: torch.Tensor) -> torch.Tensor:
     return torch.cat(((xi[..., :1] - 0.75) / 0.45, xi[..., 1:XI_COM] / 0.01, xi[..., XI_COM:XI_LATE] / 0.05,
-                      (xi[..., XI_LATE:] - 0.5) / 0.29), -1)
+                      (xi[..., XI_LATE:XI_TILT] - 0.5) / 0.29, xi[..., XI_TILT:] / 0.05), -1)
 
 
 def late_action(a, a_prev, xi):

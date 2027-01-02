@@ -45,9 +45,17 @@ same settings can end differently well; going on from a good policy after a chan
 | `reward_torque` | a command asks a motor for more than 90% of its torque limit | 4 |
 | `reward_symmetry` | legs, waist or pelvis are not left-right symmetric where the reference is | 4 |
 | `reward_impact_guard` | the surface of a guard (collision capsules and spheres named `guard_*`) comes down faster than 0.5 m/s. `reward_impact` sees only the robot behind it | 20 |
+| `reward_impact_feet` | the soles come down faster than 1.2 m/s | 20 |
+| `reward_impact_hands` | the hands come down faster than 0.8 m/s | 20 |
 
 In the forward roll with a guard, the policy had twisted its legs by 40 degrees and always landed on one side. Continued with these three, 3 degrees and a load on both sides; the
 shoulders were at their torque limit for 0 instead of 0.13 s (medians of 30 rolls in MuJoCo). The force of the whole landing did not fall: 3.7 instead of 3.4 times the weight.
+
+**Tilted floors:** `floor_tilt: 6` gives every robot its own floor, tilted by up to 6 degrees in any direction; a fifth stay level. Off by default, at most 15.
+
+**Into a motion out of running:** the robot's program can leave walking or running for a motion at any moment, in the middle of a step. With `entry_states: FILE.npz` a share
+`entry_share` (0.5) of all training episodes starts like that, in clips whose name ends with `_entry`. The file holds states that your walking or running policy passes
+through (format: `mimicnow/running_starts.py`); cut the `_entry` clip so that it begins at the speed the robot arrives with. Tried with a forward roll out of 1.0 to 2.5 m/s, K1 with a guard, in MuJoCo only.
 
 **A K1 with added parts**, for example a guard: `MIMICNOW_ROBOT=k1_guard .venv/bin/python tools/prepare_k1.py --model DESCRIPTION/mujoco/NAME/k1.xml --motions ...`, where the MJCF
 has the K1's joints. `--clear-floor` raises a motion where the new part would be in the floor; `test_robot_policy.py` and `measure_impacts.py` take the part's `scene.xml` as `--model`.

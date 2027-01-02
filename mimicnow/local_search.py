@@ -15,7 +15,7 @@ the dynamics around the policy's actions where it fails, and from the evaluator'
 """
 import torch
 
-from .mdp import NUM_J, XI_COM, XI_LATE
+from .mdp import NUM_J, XI_COM, XI_LATE, XI_TILT
 from .rotations import mat_to_quat
 
 
@@ -48,6 +48,9 @@ class LocalSearch:
                                                        env.xi[lead, XI_COM:XI_LATE])
         env.xi[self.ids, XI_LATE] = env.xi[lead, XI_LATE]
         env.xi[self.ids, 0] = torch.where(self.opening, torch.ones_like(env.xi[self.ids, 0]), env.xi[lead, 0])
+        if env.xi[:, XI_TILT:].any():
+            env.xi[self.ids, XI_TILT:] = torch.where(self.opening[:, None], torch.zeros_like(env.xi[self.ids, XI_TILT:]), env.xi[lead, XI_TILT:])
+            env._apply_tilt()
         env._apply_friction()
         self.delta = torch.zeros(groups * variants, NUM_J, device=dev)
 
@@ -104,6 +107,7 @@ class LocalSearch:
             env.a_prev[ids_mid] = env.a_prev[s]
             env.xi[ids_mid, 1:XI_COM] = env.xi[s, 1:XI_COM]
             env.ep_step[ids_mid] = 0  # a fresh episode: replay histories do not reach back across the anchor jump
+        env.blend[self.ids] = False
         self.delta = self.sigma * torch.randn(G * K, NUM_J, device=dev) * (self.variant_of > 0).float()[:, None]
         self.t = 0
 

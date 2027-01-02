@@ -25,6 +25,7 @@ class ActorCriticLearner:
     def __init__(self, pi, wm, critic, mdp, motion, args, clock, policy_average, device):
         self.w_contact, self.w_speed, self.w_impact = args.reward_foot_contact, args.reward_joint_speed, args.reward_impact
         self.w_guard, self.w_torque, self.w_symmetry = args.reward_impact_guard, args.reward_torque, args.reward_symmetry
+        self.w_feet, self.w_hands = args.reward_impact_feet, args.reward_impact_hands
         self.keep_policy = False  # fit the critic only
         self.pi, self.wm, self.critic, self.mdp, self.motion = pi, wm, critic, mdp, motion
         self.args, self.clock, self.policy_average = args, clock, policy_average
@@ -81,6 +82,10 @@ class ActorCriticLearner:
             r = r - self.w_impact * self.mdp.impact(S)
         if self.w_guard:
             r = r - self.w_guard * self.mdp.guard_impact(S)
+        if self.w_feet:
+            r = r - self.w_feet * self.mdp.feet_impact(S)
+        if self.w_hands:
+            r = r - self.w_hands * self.mdp.hand_impact(S)
         if self.w_torque:
             r = r - self.w_torque * self.mdp.torque(S, a)
         if self.w_symmetry:

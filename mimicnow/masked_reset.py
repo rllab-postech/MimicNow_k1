@@ -19,6 +19,7 @@ import torch
 from .mdp import MAX_STEP_REWARD, NUM_J, STATE_DIM, XI_COM, flatten_state, late_action, unflatten_state
 from .motion import CONTROL_DT
 from .rotations import mat_to_quat, so3_exp
+from .running_starts import BLEND
 
 CARRY_SLOTS = 1 << 17  # hashed per-bin slots of carried simulator states
 
@@ -26,6 +27,7 @@ CARRY_SLOTS = 1 << 17  # hashed per-bin slots of carried simulator states
 def masked_reset_class(base):
     class MaskedResetTrackingSim(base):
         start_separator = None  # feasible start states (start_state.install)
+        running_starts = None  # starts out of another policy (running_starts.py), set by the trainer
 
         def __init__(self, config, num_envs, motion, mdp, *args, **kwargs):
             super().__init__(config, num_envs, motion, mdp, *args, **kwargs)
@@ -40,6 +42,8 @@ def masked_reset_class(base):
             self.carry_f = torch.full((K + 1,), -1, dtype=torch.long, device=dev)
             self.carry_win = torch.zeros(K + 1, dtype=torch.long, device=dev)
             self.carry_line = torch.zeros(self.N, dtype=torch.bool, device=dev)  # episode descends from a first frame
+            self.blend = torch.zeros(self.N, dtype=torch.bool, device=dev)  # episode started out of running ...
+            self.blend_a = torch.zeros(self.N, NUM_J, device=dev)  # ... with this command
 
         def _reset_candidates(self, mask):
             """Reset frames for every environment; the failure sampler updates its targets only where ``mask`` resets."""
@@ -81,6 +85,13 @@ def masked_reset_class(base):
         def reset_masked(self, mask):
             n, dev, m = self.N, self.device, self.motion
             frames = self._reset_candidates(mask)
+            out_of_running = torch.zeros_like(mask)
+            if self.running_starts is not None:
+                fs = self.failure_sampler
+                n_train = fs.training_envs
+                out_of_running, frames = self.running_starts.choose(mask & (self._all_envs < n_train), frames)
+                for goal in (fs.env_rv_target, fs.env_target, fs.env_deadline):  # not a review or run-up episode
+                    goal.masked_fill_(out_of_running[:n_train], -1)
             bins = m.frame_bin[frames]
             p, R, v, w, q, qd = (x.clone() for x in m.ref_state(frames))
             # reset noise, as TrackingSim.reset
@@ -101,6 +112,12 @@ def masked_reset_class(base):
             # carried states
             at_start = frames == m.clip_start[m.clip_id[frames]]
             use, rows, cf = self._carry_pick(mask, frames, bins)
+            if self.running_starts is not None:
+                *running, command = self.running_starts.states(frames)
+                shaped = lambda x: out_of_running.view(-1, *[1] * (x.dim() - 1))  # noqa: E731
+                p, R, v, w, q, qd = (torch.where(shaped(x), y.to(x.dtype), x) for x, y in zip((p, R, v, w, q, qd), running))
+                self.blend = torch.where(mask, out_of_running, self.blend)
+                self.blend_a = torch.where(out_of_running[:, None], command, self.blend_a)
             cp, cR, cv, cw, cq, cqd = unflatten_state(rows[:, :STATE_DIM])
             u1, u2 = use[:, None], use[:, None, None]
             p, R, v, w = torch.where(u1, cp, p), torch.where(u2, cR, R), torch.where(u1, cv, v), torch.where(u1, cw, w)
@@ -111,7 +128,7 @@ def masked_reset_class(base):
             if self.start_separator is not None:
                 # only where the evaluator applies it: an episode that starts at its clip's first frame from the
                 # reference; a reset inside a clip or from a carried state is left as it is
-                first = at_start & ~use
+                first = at_start & ~use & ~out_of_running
                 q_sep, _ = self.start_separator(q)
                 q = torch.where(first[:, None], q_sep, q)
             quat = mat_to_quat(R)
@@ -139,6 +156,9 @@ def masked_reset_class(base):
             a_prev = self.a_prev.clone()
             ep_step = self.ep_step.clone()
             applied = late_action(a, a_prev, xi)
+            if self.running_starts is not None:  # the robot's program blends from the running policy's last command
+                part = torch.where(self.blend, (ep_step + 1).float() / BLEND, 1.0).clamp(max=1.0)[:, None]
+                applied = self.blend_a + part * (applied - self.blend_a)
             target = self.default_q + xi[:, 1:XI_COM] + self.alpha * applied
             self.robot.set_joint_position_target_index(target=target)
             self.scene.write_data_to_sim()

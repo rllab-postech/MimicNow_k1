@@ -2,7 +2,7 @@
 line-length = 140
 target-version = "py38"  # deploy.py and install.py also run on the robot
 # The files of the original MimicNow keep their layout.
-include = ["k1.py", "scripts/*robot_policy.py", "scripts/*odometer.py", "scripts/record_video.py", "mimicnow/robot_*.py", "mimicnow/odometer.py", "mimicnow/checkpoint.py", "mimicnow/impact.py", "mimicnow/habits.py",
+include = ["k1.py", "scripts/*robot_policy.py", "scripts/*odometer.py", "scripts/record_video.py", "mimicnow/robot_*.py", "mimicnow/odometer.py", "mimicnow/checkpoint.py", "mimicnow/impact.py", "mimicnow/habits.py", "mimicnow/running_starts.py",
   "tools/*k1*.py", "tools/*robot_policy.py", "tools/clear_arms.py", "tools/repair_motion.py", "tools/motion_to_npz.py", "tools/video/*.py", "tools/mocap/*.py", "scripts/measure_impacts.py", "tests/**/*.py"]
 
 [format]

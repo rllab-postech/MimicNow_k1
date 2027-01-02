@@ -14,7 +14,7 @@ HARD_PARTS = ("pelvis", "hip", "torso", "head")  # links that must not hit the f
 class FloorImpact:
     """How fast the hard parts of the robot are on their way into the floor. Knows them as outermost points of their collision meshes."""
 
-    def __init__(self, kin, device, directions=16):
+    def __init__(self, kin, device, directions=16, parts=HARD_PARTS):
         m = mujoco.MjModel.from_xml_path(MJCF_PATH)
         d = mujoco.MjData(m)
         mujoco.mj_kinematics(m, d)
@@ -22,7 +22,7 @@ class FloorImpact:
         self.parts, body, at = [], [], []
         for g in np.flatnonzero((m.geom_contype > 0) & (m.geom_type == mujoco.mjtGeom.mjGEOM_MESH)):
             b = int(m.geom_bodyid[g])
-            if not any(k in m.body(b).name for k in HARD_PARTS):
+            if not any(k in m.body(b).name for k in parts):
                 continue
             self.parts.append(m.body(b).name)
             k = m.geom_dataid[g]
@@ -76,3 +76,28 @@ class GuardImpact(FloorImpact):
         if not body:
             raise ValueError("reward_impact_guard needs a robot with collision capsules or spheres named guard_* (robot: k1_guard)")
         self.set_points(kin, device, body, at, radius, near=0.03)
+
+
+class FeetImpact(FloorImpact):
+    """The same for the soles: feet may meet the floor, but the reference sets them down with 1 to 1.7 m/s after a roll."""
+
+    def __init__(self, kin, device):
+        from .odometer import sole_points
+
+        points = np.asarray(sole_points())
+        feet = [kin.body_names.index(f"{side}_ankle_roll_link") for side in ("left", "right")]
+        self.parts = ["left_ankle_roll_link", "right_ankle_roll_link"]
+        self.set_points(kin, device, np.repeat(feet, points.shape[1]), points.reshape(-1, 3))
+
+    def __call__(self, S, free=1.2):
+        return super().__call__(S, free)
+
+
+class HandImpact(FloorImpact):
+    """The same for the hands: they have to catch the robot before a roll, but a dive out of running drops them with 2 m/s and more."""
+
+    def __init__(self, kin, device):
+        super().__init__(kin, device, parts=("rubber_hand",))
+
+    def __call__(self, S, free=0.8):
+        return super().__call__(S, free)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 
-from .mdp import GOAL_DIM, INV_DIM, NUM_J, XI_DIM, invariant_features
+from .mdp import GOAL_DIM, INV_DIM, NUM_J, XI_DIM, context_in_heading, invariant_features
 from .rotations import so3_exp, yaw_mat
 
 
@@ -122,7 +122,7 @@ class WorldModel(nn.Module):
         return self.inc_norm.std()
 
     def inputs(self, S, a, xi_n):
-        return torch.cat((invariant_features(S), a, xi_n), -1)
+        return torch.cat((invariant_features(S), a, context_in_heading(S, xi_n)), -1)
 
     @staticmethod
     def targets(S, S1):

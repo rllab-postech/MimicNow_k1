@@ -20,7 +20,7 @@ from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.sim import SimulationContext
 from isaaclab.utils import configclass, instantiate, replace
 
-from .mdp import MAX_STEP_REWARD, MDP, NUM_J, XI_COM, XI_DIM, XI_LATE, flatten_state, late_action
+from .mdp import MAX_STEP_REWARD, MDP, NUM_J, XI_COM, XI_DIM, XI_LATE, XI_TILT, flatten_state, late_action
 from .motion import CONTROL_DT, MotionLib
 from .robot import ROBOT_CFG, JOINT_NAMES, action_scale
 from .rotations import mat_to_quat, quat_to_mat, so3_exp
@@ -48,7 +48,7 @@ class TrackingSim:
     """
 
     def __init__(self, sim_cfg, num_envs: int, motion: MotionLib, mdp: MDP, gamma: float = 0.99, eval_mode: bool = False,
-                 max_episode_steps: int = 500, reset_noise: bool = True, command_delay_ms: float = 0.):
+                 max_episode_steps: int = 500, reset_noise: bool = True, command_delay_ms: float = 0., floor_tilt: float = 0.):
         self.device = sim_cfg.device
         self.sim = SimulationContext(sim_cfg)
         self.scene = instantiate(TrackingSceneCfg(num_envs=num_envs, env_spacing=0.0, replicate_physics=True))
@@ -65,7 +65,7 @@ class TrackingSim:
         self.alpha = torch.tensor([action_scale(n) for n in JOINT_NAMES], device=dev)
         self.torso_id = self.robot.find_bodies("torso_link")[0][0]
 
-        # ---- sim context xi = [friction, joint offsets(NUM_J), torso com offset(3), command delay] ----
+        # ---- sim context xi = [friction, joint offsets(NUM_J), torso com offset(3), command delay, floor tilt(2)] ----
         self.xi = torch.zeros(self.N, XI_DIM, device=dev)
         self._setup_friction()
         if eval_mode:
@@ -82,9 +82,15 @@ class TrackingSim:
             )
             self.xi[:, XI_COM:XI_LATE] = com
             self.xi[:, XI_LATE] = command_delay_ms / (1000 * CONTROL_DT) * torch.rand(self.N, device=dev)
+            if floor_tilt:  # up to this many degrees in any direction; every fifth floor is level
+                size = torch.sin(torch.deg2rad(floor_tilt * torch.rand(self.N, device=dev).sqrt())) * (torch.arange(self.N, device=dev) % 5 != 0)
+                angle = 2 * torch.pi * torch.rand(self.N, device=dev)
+                self.xi[:, XI_TILT:] = torch.stack((size * angle.cos(), size * angle.sin()), -1)
             default_com = self.robot.data.body_com_pose_b.torch[:, self.torso_id, :3].clone()
             self.robot.set_coms_index(coms=(default_com + com).unsqueeze(1), body_ids=[self.torso_id])
         self._apply_friction()
+        if floor_tilt and not eval_mode:
+            self._apply_tilt()
 
         # ---- episode bookkeeping ----
         self.f = torch.zeros(self.N, dtype=torch.long, device=dev)
@@ -113,6 +119,14 @@ class TrackingSim:
     def _apply_friction(self):
         self._mu_view[:] = self.xi[:, :1]
         self.sim.backend_manager.add_model_change(ModelFlags.SHAPE_PROPERTIES)
+
+    def _apply_tilt(self):
+        """The floor stays the plane z = 0 and gravity is turned, per environment."""
+        mgr = self.sim.backend_manager
+        gravity = wp.to_torch(mgr.get_model().gravity)
+        down = -torch.sqrt(1 - self.xi[:, XI_TILT:].square().sum(-1, keepdim=True))
+        gravity[: self.N] = 9.81 * torch.cat((self.xi[:, XI_TILT:], down), -1)
+        mgr.add_model_change(ModelFlags.MODEL_PROPERTIES)
 
     # ------------------------------------------------------------------ state
     def state(self):
